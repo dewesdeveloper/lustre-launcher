@@ -19,6 +19,7 @@ import MediaGallery from './components/details/MediaGallery';
 import { RequirementList } from './components/details/RequirementsList';
 import GameModes from './components/details/GameModes';
 import DetailsCard from './components/details/DetailsCard';
+import GameUpdateBlock from './components/details/GameUpdateBlock';
 import GameActions from './components/details/GameActions';
 import PlayTogetherBlock from './components/details/PlayTogetherBlock';
 import { Loading } from '../../components/Loading';
@@ -403,6 +404,8 @@ const GameDetailsPage: React.FC = () => {
               onToggleLibrary={toggleLibrary}
               onToggleFavorite={toggleFavorite}
             />
+
+            <GameUpdateBlock game={game} />
 
             {user && <PlayTogetherBlock gameId={game.ID} title={game.title} />}
 

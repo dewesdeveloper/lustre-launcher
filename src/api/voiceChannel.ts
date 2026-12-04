@@ -464,6 +464,9 @@ export function setMemberVolume(userId: number, v: number) {
 
 export const getMemberScreenAudio = (userId: number) => lk.getScreenAudio(String(userId));
 export const setMemberScreenVolume = (userId: number, v: number) => lk.setScreenAudioVolume(String(userId), v);
+export const setMemberScreenMuted = (userId: number, muted: boolean) => lk.setScreenAudioMuted(String(userId), muted);
+export const subscribeMemberScreenAudio = lk.subscribeScreenAudio;
+export const getMemberScreenAudioVersion = lk.getScreenAudioVersion;
 
 export function getMemberVolume(userId: number): number {
   return lk.getParticipantVolume(String(userId));

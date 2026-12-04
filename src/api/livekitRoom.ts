@@ -78,7 +78,22 @@ function effectiveVolume(el: HTMLMediaElement): number {
 // Звук демонстрации экрана — отдельно от микрофона: зритель настраивает каждую трансляцию сам
 const screenAudioEls = new Map<string, { el: HTMLMediaElement; track: MediaStreamTrack; identity: string }>();
 const screenVolumes = new Map<string, number>(loadVolumes('lh_screen_volumes'));
-const screenMuted = new Set<string>();
+// Звук чужой демонстрации по умолчанию выключен: слышно только трансляции, которым зритель
+// сам включил звук. Выбор запоминается на этом ПК между звонками и перезапусками.
+const SCREEN_AUDIO_ON_KEY = 'lh_screen_audio_on';
+const screenAudioOn = new Set<string>(loadScreenAudioOn());
+const isScreenMuted = (identity: string) => !screenAudioOn.has(identity);
+
+function loadScreenAudioOn(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(SCREEN_AUDIO_ON_KEY) || '[]');
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch { return []; }
+}
+
+function saveScreenAudioOn() {
+  try { localStorage.setItem(SCREEN_AUDIO_ON_KEY, JSON.stringify([...screenAudioOn])); } catch { /* ignore */ }
+}
 const screenAudioListeners = new Set<() => void>();
 let screenAudioVersion = 0;
 
@@ -189,7 +204,7 @@ function teardownRemoteAudio() {
 /** Применяет громкость звука демонстраций: общая громкость вывода × настройка этой трансляции. */
 function applyScreenAudioVolume() {
   screenAudioEls.forEach(({ el, track, identity }) => {
-    const muted = deafened || screenMuted.has(identity);
+    const muted = deafened || isScreenMuted(identity);
     const effective = muted ? 0 : getVoicePrefs().output_volume * (screenVolumes.get(identity) ?? 1);
     applyOutputVolumeToElement(el, track, Math.max(0, Math.min(2, effective)));
   });
@@ -611,6 +626,7 @@ export function getParticipantVolume(identity: string): number {
 export function setDeafened(on: boolean) {
   deafened = on;
   applyOutputVolume();
+  screenAudioChanged();
 }
 
 // --- Звук демонстрации экрана (зритель): настройка у каждой трансляции своя ---
@@ -619,22 +635,28 @@ export function setDeafened(on: boolean) {
 export function setScreenAudioVolume(identity: string, v: number) {
   saveVolume('lh_screen_volumes', screenVolumes, identity, v);
   // двигают ползунок — значит, хотят слышать
-  screenMuted.delete(identity);
+  if (!screenAudioOn.has(identity)) { screenAudioOn.add(identity); saveScreenAudioOn(); }
   applyScreenAudioVolume();
   screenAudioChanged();
 }
 
+/** Включить/выключить звук трансляции участника; запоминается на этом ПК. */
 export function setScreenAudioMuted(identity: string, muted: boolean) {
-  if (muted) screenMuted.add(identity); else screenMuted.delete(identity);
+  if (muted) screenAudioOn.delete(identity); else screenAudioOn.add(identity);
+  saveScreenAudioOn();
   applyScreenAudioVolume();
   screenAudioChanged();
 }
 
-/** Состояние звука демонстрации участника; has — трансляция идёт со звуком. */
-export function getScreenAudio(identity: string): { volume: number; muted: boolean; has: boolean } {
+/**
+ * Состояние звука демонстрации участника: has — трансляция идёт со звуком,
+ * muted — зритель выключил звук этой трансляции, deafened — у зрителя выключен весь звук.
+ */
+export function getScreenAudio(identity: string): { volume: number; muted: boolean; deafened: boolean; has: boolean } {
   return {
     volume: screenVolumes.get(identity) ?? 1,
-    muted: screenMuted.has(identity),
+    muted: isScreenMuted(identity),
+    deafened,
     has: [...screenAudioEls.values()].some((a) => a.identity === identity),
   };
 }
@@ -696,6 +718,21 @@ export async function setCameraEnabled(on: boolean): Promise<boolean> {
   }
 }
 
+/**
+ * Захват звука демонстрации без голосовой обработки: шумодав, эхоподавление и автогромкость
+ * рассчитаны на микрофон и портят музыку и звук игр. restrictOwnAudio — не захватывать
+ * звук самого лаунчера (голоса участников), иначе зрители слышат себя.
+ */
+const SCREEN_AUDIO_CAPTURE = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+  voiceIsolation: false,
+  channelCount: 2,
+  sampleRate: 48000,
+  restrictOwnAudio: true,
+};
+
 export async function setScreenShareEnabled(on: boolean): Promise<boolean> {
   if (!room) return false;
   const preset = getPreset();
@@ -707,8 +744,15 @@ export async function setScreenShareEnabled(on: boolean): Promise<boolean> {
     await room.localParticipant.setScreenShareEnabled(
       on,
       // restrictOwnAudio — то же для браузера: звук самой страницы (голоса участников) не захватываем
-      { audio: getShareAudio() ? { restrictOwnAudio: true } : false, suppressLocalAudioPlayback: false, resolution: preset.resolution },
+      { audio: getShareAudio() ? SCREEN_AUDIO_CAPTURE : false, suppressLocalAudioPlayback: false, resolution: preset.resolution },
       {
+        // Звук демонстрации — это музыка и звук игр, а не голос: стерео 128 кбит/с без DTX
+        // (DTX вырезает тихие места, отсюда «рваный» звук) и без RED (удваивает трафик).
+        // Настройки применяются только к звуковой дорожке, на видео они не влияют.
+        audioPreset: { maxBitrate: 128_000 },
+        dtx: false,
+        red: false,
+        forceStereo: true,
         // Один качественный слой: иначе adaptiveStream/симулкаст отдают низкое
         // разрешение для маленькой плитки и текст на экране «плывёт».
         simulcast: false,
@@ -893,7 +937,6 @@ export async function disconnectRoom() {
   currentTarget = null;
   currentHandlers = null;
   currentOpts = { video: false };
-  screenMuted.clear();
   qualityCache = new Map();
   teardownAudioProcessing();
   teardownRemoteAudio();

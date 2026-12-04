@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Volume2, Plus, MicOff, HeadphoneOff, Video, Settings2, Trash2, Lock, ArrowRightLeft, UserRoundX, Mic, Crown, Hash, X,
+  Volume2, VolumeX, Plus, MicOff, HeadphoneOff, Video, Settings2, Trash2, Lock, ArrowRightLeft, UserRoundX, Mic, Crown, Hash, X,
 } from 'lucide-react';
 import {
   joinVoiceChannel, moderateVoice, membersOf, createVoiceChannel, updateVoiceChannel, deleteVoiceChannel,
-  setMemberVolume, getMemberVolume, getMemberScreenAudio, setMemberScreenVolume, type VoiceChannelInfo, type VoiceMember,
+  setMemberVolume, getMemberVolume, getMemberScreenAudio, setMemberScreenVolume, setMemberScreenMuted,
+  subscribeMemberScreenAudio, getMemberScreenAudioVersion, type VoiceChannelInfo, type VoiceMember,
   type ChannelUnread,
 } from '../../api/voiceChannel';
 import { useDialog } from '../Dialogs';
@@ -232,8 +233,10 @@ export function MemberMenu({ x, y, m, isMe, canManage, channels, onClose }: {
 }) {
   const ref = useOutside(onClose);
   const [vol, setVol] = useState(() => getMemberVolume(m.user_id));
-  const [screenVol, setScreenVol] = useState(() => getMemberScreenAudio(m.user_id).volume);
-  const screenHasAudio = !isMe && m.stream && getMemberScreenAudio(m.user_id).has;
+  useSyncExternalStore(subscribeMemberScreenAudio, getMemberScreenAudioVersion);
+  const screen = getMemberScreenAudio(m.user_id);
+  const screenVol = screen.volume;
+  const screenHasAudio = !isMe && m.stream && screen.has;
   const [moving, setMoving] = useState(false);
   return (
     <div ref={ref} style={{ left: Math.min(x, window.innerWidth - 240), top: Math.min(y, window.innerHeight - 300) }} className={menuBox}>
@@ -253,14 +256,19 @@ export function MemberMenu({ x, y, m, isMe, canManage, channels, onClose }: {
       {screenHasAudio && (
         <div className="px-3 pb-2">
           <div className="flex items-center justify-between tl-term text-[14px] text-pearl/60 mb-1">
-            <span>Громкость трансляции</span><span className="tl-num text-[10px] text-accent">{Math.round(screenVol * 100)}%</span>
+            <span>Громкость трансляции</span>
+            <span className="tl-num text-[10px] text-accent">{screen.deafened ? 'звук выкл.' : screen.muted ? 'без звука' : `${Math.round(screenVol * 100)}%`}</span>
           </div>
           <input
             type="range" min={0} max={200} step={5} value={Math.round(screenVol * 100)}
             aria-label="Громкость трансляции"
-            onChange={(e) => { const nv = Number(e.target.value) / 100; setScreenVol(nv); setMemberScreenVolume(m.user_id, nv); }}
+            onChange={(e) => setMemberScreenVolume(m.user_id, Number(e.target.value) / 100)}
             className="w-full accent-[var(--pink)]"
           />
+          <button type="button" className={`${row} !px-0`} onClick={() => setMemberScreenMuted(m.user_id, !screen.muted)}>
+            {screen.muted ? <Volume2 size={14} className="text-pearl/72" /> : <VolumeX size={14} className="text-pearl/72" />}
+            {screen.muted ? 'Включить звук трансляции' : 'Выключить звук трансляции'}
+          </button>
         </div>
       )}
       {canManage && (

@@ -128,7 +128,12 @@ function StreamAudioControl({ identity, big }: { identity: string; big?: boolean
   const a = getScreenAudio(identity);
   if (!a.has) return null;
   const percent = Math.round(a.volume * 100);
-  const silent = a.muted || percent === 0;
+  const silent = a.deafened || a.muted || percent === 0;
+  // почему тихо — видно сразу, без наведения: весь звук выключен или звук этой трансляции
+  const status = a.deafened ? 'звук выкл.' : a.muted ? 'без звука' : `${percent}%`;
+  const title = a.deafened
+    ? 'У вас выключен весь звук — включите его на панели голоса'
+    : a.muted ? 'Включить звук трансляции' : 'Выключить звук трансляции';
   return (
     <span
       className="absolute right-2 bottom-2 flex items-center gap-1.5 px-1.5 py-1 bg-black/80 border border-[var(--line)] cursor-default"
@@ -139,12 +144,13 @@ function StreamAudioControl({ identity, big }: { identity: string; big?: boolean
       <button
         type="button"
         onClick={() => setScreenAudioMuted(identity, !a.muted)}
-        title={a.muted ? 'Включить звук трансляции' : 'Выключить звук трансляции'}
-        aria-label={a.muted ? 'Включить звук трансляции' : 'Выключить звук трансляции'}
+        title={title}
+        aria-label={title}
         aria-pressed={a.muted}
-        className={silent ? 'text-red-300 hover:text-red-200' : 'text-pearl/85 hover:text-white'}
+        className={`flex items-center gap-1 ${silent ? 'text-red-300 hover:text-red-200' : 'text-pearl/85 hover:text-white'}`}
       >
         {silent ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        {silent && <span className={`tl-num text-[10px] ${big ? 'hidden' : 'group-hover/t:hidden'}`}>{status}</span>}
       </button>
       <span className={`items-center gap-1.5 ${big ? 'flex' : 'hidden group-hover/t:flex focus-within:flex'}`}>
         <input
@@ -154,7 +160,7 @@ function StreamAudioControl({ identity, big }: { identity: string; big?: boolean
           aria-label="Громкость трансляции"
           className={`${big ? 'w-28' : 'w-16'} cursor-pointer accent-[var(--pink)]`}
         />
-        <span className="tl-num text-[10px] text-pearl/80 w-8 text-right">{a.muted ? 'выкл' : `${percent}%`}</span>
+        <span className="tl-num text-[10px] text-pearl/80 min-w-8 text-right whitespace-nowrap">{status}</span>
       </span>
     </span>
   );

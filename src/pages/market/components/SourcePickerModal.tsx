@@ -5,7 +5,21 @@ import MarqueeText from "../../../components/ui/MarqueeText";
 import { getTorrentHealth, type LiveHealth, type SourceHealth } from "../../../api/torrentHealth";
 import { useDialog } from "../../../components/Dialogs";
 import { extraAction, extraLinkOk, getSourceExtra, type SourceExtra } from "../../../utils/sourceExtra";
-import { orderNewestFirst, type VersionedSource } from "../../../utils/sourceVersions";
+import { newestSource, sortSources, sourceUpdatedMs, type SourceSort, type VersionedSource } from "../../../utils/sourceVersions";
+
+const SORT_KEY = 'lustre_source_sort';
+const SORTS: { id: SourceSort; label: string; title: string }[] = [
+  { id: 'default', label: 'Рекомендуемые', title: 'Самая свежая раздача первой, остальные — в порядке каталога' },
+  { id: 'version', label: 'Новая версия', title: 'Сначала раздачи с более новой версией игры' },
+  { id: 'updated', label: 'Дата обновления', title: 'Сначала раздачи, обновлённые последними' },
+];
+const readSort = (): SourceSort => {
+  try {
+    const v = localStorage.getItem(SORT_KEY);
+    return SORTS.some((s) => s.id === v) ? (v as SourceSort) : 'default';
+  } catch { return 'default'; }
+};
+const dateRu = (ms: number) => new Date(ms).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Пока окно открыто, лаунчер переспрашивает трекеры не чаще — трекеры ограничивают частоту scrape */
 const LIVE_REFRESH_MS = 30_000;
@@ -179,6 +193,12 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
   const [server, setServer] = useState<SourceHealth[]>([]);
   const [live, setLive] = useState<Record<string, LiveHealth>>({});
   const [checking, setChecking] = useState(false);
+  // выбранная сортировка запоминается на этом компьютере
+  const [sort, setSortState] = useState<SourceSort>(readSort);
+  const setSort = (v: SourceSort) => {
+    setSortState(v);
+    try { localStorage.setItem(SORT_KEY, v); } catch { /* хранилище недоступно — только на этот раз */ }
+  };
 
   const magnets = sources
     .filter((s) => (s.kind || 'torrent') === 'torrent' && s.magnet_uri)
@@ -218,7 +238,10 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
   if (!open) return null;
 
   // Самая свежая версия раздачи (вышла позже остальных) — первой, с пометкой «Новейшая»
-  const { list, newest } = orderNewestFirst(sources);
+  const newest = newestSource(sources);
+  const list = sortSources(sources, sort);
+  // сортировать есть смысл, когда раздач несколько и у них есть версии или даты
+  const canSort = sources.length > 1 && sources.some((s) => !!s.origin_version || sourceUpdatedMs(s) > 0);
 
   // Портал в body: иначе фиксированный оверлей ограничивается
   // родителем с transform/overflow и не покрывает весь экран.
@@ -239,6 +262,26 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
             <X size={20} />
           </button>
         </div>
+
+        {canSort && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-4" role="group" aria-label="Сортировка источников">
+            <span className="tl-head text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--muted-2)] mr-1">Сортировка</span>
+            {SORTS.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                title={o.title}
+                aria-pressed={sort === o.id}
+                onClick={() => setSort(o.id)}
+                className={`tl-head text-[10px] font-bold uppercase tracking-[0.12em] px-2.5 py-1.5 border transition-colors cursor-pointer ${
+                  sort === o.id ? 'border-accent text-accent bg-[rgb(var(--accent-rgb)/.08)]' : 'border-[var(--line)] text-[var(--muted)] hover:text-white hover:border-[var(--line-2)]'
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="custom-scrollbar space-y-2.5 overflow-y-auto pr-1">
           {list.map((s, i) => {
@@ -277,7 +320,11 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
                         />
                       </span>
                       <MarqueeText
-                        text={s.origin_version ? `${sourceLabel(kind, s.url)} · версия ${s.origin_version}` : sourceLabel(kind, s.url)}
+                        text={[
+                          sourceLabel(kind, s.url),
+                          s.origin_version ? `версия ${s.origin_version}` : '',
+                          sourceUpdatedMs(s) ? `обновлено ${dateRu(sourceUpdatedMs(s))}` : '',
+                        ].filter(Boolean).join(' · ')}
                         className="tl-term text-[15px] tl-muted mt-1"
                       />
                     </span>

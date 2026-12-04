@@ -52,6 +52,8 @@ const DownloadsSection = ({
   // ошибки раньше не попадали ни в один раздел — загрузка просто пропадала со страницы
   const failed = downloads.filter(d => !['downloading', 'paused', 'completed'].includes(d.status));
 
+  // запись реестра с id загрузки: игра из неё уже установлена, а загрузку лаунчер оставил
+  const installedById = new Map(installed.map((g) => [g.id, g]));
   const card = (dl: Download, withInstall = false) => (
     <DownloadCard
       key={dl.id}
@@ -63,6 +65,8 @@ const DownloadsSection = ({
       onInstall={withInstall ? onInstall : undefined}
       installState={withInstall ? installStates[dl.id] : undefined}
       installError={withInstall ? installErrors[dl.id] : undefined}
+      installedGame={withInstall ? installedById.get(dl.id) : undefined}
+      onPlay={onPlay}
     />
   );
 

@@ -163,9 +163,12 @@ function BanForm({ onCreated }: { onCreated: () => void }) {
           </select>
         </label>
         {kind === 'account' && (
-          <label className={`flex items-center gap-2 text-[14px] ${target?.has_last_ip ? 'text-pearl/85' : 'text-[var(--muted)] opacity-60'}`}>
+          <label
+            className={`flex items-center gap-2 text-[14px] ${!target || target.has_last_ip ? 'text-pearl/85' : 'text-[var(--muted)] opacity-60'}`}
+            title={target && !target.has_last_ip ? 'IP этого аккаунта ещё неизвестен: сервер запоминает его, когда пользователь заходит в лаунчер' : undefined}
+          >
             <input type="checkbox" checked={alsoIP} disabled={!target?.has_last_ip} onChange={(e) => setAlsoIP(e.target.checked)} />
-            Также забанить последний IP аккаунта
+            {target && !target.has_last_ip ? 'IP аккаунта ещё неизвестен — бан только аккаунта' : 'Также забанить последний IP аккаунта'}
           </label>
         )}
         <button className="tl-btn danger ml-auto" onClick={() => void submit()} disabled={!ready}>

@@ -12,6 +12,9 @@ interface DownloadCardProps {
   onInstall?: (id: string) => void;
   installState?: { phase: string; percent: number; silent?: boolean; bytes?: number; queued?: boolean };
   installError?: string;
+  /** игра из этой загрузки уже в реестре установленных (загрузку лаунчер оставил: бонусы/DLC, выбор кряка, мастер) */
+  installedGame?: { id: string; installPath: string; exePath: string | null };
+  onPlay?: (id: string) => void;
 }
 
 const STATUS: Record<string, { label: string; chip: string }> = {
@@ -21,13 +24,17 @@ const STATUS: Record<string, { label: string; chip: string }> = {
   error: { label: 'Ошибка', chip: 'nsfw' },
 };
 
-const DownloadCard = ({ dl, onPause, onResume, onRemove, onOpenGame, onInstall, installState, installError }: DownloadCardProps) => {
-  const st = dl.waiting ? { label: 'Ожидание сети', chip: 'warn' }
-    : dl.searching ? { label: 'Поиск раздающих', chip: 'warn' }
-    : STATUS[dl.status] || STATUS.downloading;
+const DownloadCard = ({ dl, onPause, onResume, onRemove, onOpenGame, onInstall, installState, installError, installedGame, onPlay }: DownloadCardProps) => {
   const pct = Math.max(0, Math.min(dl.progress * 100, 100));
   const installing = !!installState && installState.phase !== 'done';
-  const installDone = installState?.phase === 'done';
+  // «установлено» — по реестру игр, а не только по событию 'done': оно живёт до ухода со страницы,
+  // и после перезапуска у оставленной загрузки снова появлялась кнопка «Установить»
+  const isInstalled = !installing && !!installedGame?.installPath;
+  const installDone = installState?.phase === 'done' || isInstalled;
+  const st = dl.waiting ? { label: 'Ожидание сети', chip: 'warn' }
+    : dl.searching ? { label: 'Поиск раздающих', chip: 'warn' }
+    : isInstalled ? { label: 'Установлено', chip: 'ok' }
+    : STATUS[dl.status] || STATUS.downloading;
   const active = dl.status === 'downloading';
   // примерный процент и оставшееся время установки (у тихого установщика — по размеру игры из каталога)
   const eta = useInstallEta(installing ? installState : undefined, dl.gameId, dl.totalSize);
@@ -64,6 +71,11 @@ const DownloadCard = ({ dl, onPause, onResume, onRemove, onOpenGame, onInstall, 
           {dl.status === 'completed' && onInstall && !installing && !installDone && (
             <button type="button" onClick={() => onInstall(dl.id)} className="tl-btn solid !py-1.5">
               <PackageOpen size={13} /> Установить
+            </button>
+          )}
+          {isInstalled && installedGame!.exePath && onPlay && (
+            <button type="button" onClick={() => onPlay(installedGame!.id)} className="tl-btn solid !py-1.5">
+              <Play size={13} className="fill-current" /> Играть
             </button>
           )}
           {dl.status === 'completed' && installing && (
@@ -176,7 +188,14 @@ const DownloadCard = ({ dl, onPause, onResume, onRemove, onOpenGame, onInstall, 
           <CheckCircle2 size={13} /> Игра установлена
         </p>
       )}
-      {installError && (
+      {isInstalled && (
+        <p className="mt-1.5 tl-term text-[14px] text-[var(--muted)]">
+          {installedGame!.exePath
+            ? 'Скачанные файлы лаунчер сохранил: в раздаче есть бонусы, дополнения или другой вариант кряка. Если они не нужны, удалите загрузку — установленная игра останется.'
+            : 'Файл запуска не найден — укажите exe на странице игры. Скачанные файлы сохранены для переустановки.'}
+        </p>
+      )}
+      {installError && !isInstalled && (
         <p className="mt-3 tl-term text-[14px] text-[#ff5b8a] flex items-start gap-1.5">
           <AlertTriangle size={13} className="shrink-0 mt-0.5" /> {installError}
         </p>

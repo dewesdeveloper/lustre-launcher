@@ -58,6 +58,16 @@ const externalContents = new WeakSet()
 // Инструменты разработчика — только в dev-режиме и в сборке для персонала: в обычном релизе
 // окно DevTools (Ctrl+Shift+I и т. п.) закрывается сразу после открытия
 const devToolsAllowed = !app.isPackaged || updater.buildFlavor() === 'staff'
+// Закрытое окно DevTools обходилось ключом запуска: «Lustre.exe --remote-debugging-port=…»
+// открывал отладку страниц (а с ней — window.electron). В обычном релизе с такими ключами не
+// запускаемся. --inspect и ELECTRON_RUN_AS_NODE отключены fuses при сборке (package.json →
+// build.electronFuses), проверка argv здесь — запасная.
+if (!devToolsAllowed) {
+  const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-allow-origins']
+  const debugArg = DEBUG_SWITCHES.some((s) => app.commandLine.hasSwitch(s)) ||
+    process.argv.some((a) => /^--(inspect(-brk|-port)?|remote-debugging-(port|pipe)|remote-allow-origins)(=|$)/i.test(a))
+  if (debugArg) app.exit(1)
+}
 app.on('web-contents-created', (_e, contents) => {
   if (!devToolsAllowed) contents.on('devtools-opened', () => contents.closeDevTools())
   contents.setWindowOpenHandler(({ url }) => {
@@ -1553,6 +1563,19 @@ let installQueue = Promise.resolve()
 ipcMain.handle('install-game', async (e, gameId, opts) => {
   // Повторный клик, пока идёт установка, запускал вторую параллельную
   if (installingIds.has(gameId)) return { error: 'Игра уже устанавливается' }
+  // Загрузка, которую лаунчер оставил после установки (бонусы/DLC, выбор кряка, мастер), снова
+  // предлагала «Установить»: вторая установка вставала в «Игра (2)», а запись реестра с тем же id
+  // заменялась — первая копия оставалась на диске без записи. Обновление раздачи поверх
+  // установленной игры (torrentInPlace) — не повторная установка.
+  const already = loadRegistry().find((g) => g.id === gameId)
+  if (already && !torrentInPlace.getRecord(gameId)) {
+    if (already.installPath && fs.existsSync(already.installPath)) {
+      return { error: 'Игра уже установлена', alreadyInstalled: true, installPath: already.installPath }
+    }
+    if (!already.installPath && (installStatus.get(gameId)?.phase === 'installer' || runningWizards.has(gameId))) {
+      return { error: 'Установщик этой игры уже запущен — завершите его', wizardRunning: true }
+    }
+  }
   installingIds.add(gameId)
   activeInstalls++
   // название из каталога (прямая загрузка или запомненное для торрента) — до установки:

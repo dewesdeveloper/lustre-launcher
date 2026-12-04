@@ -45,6 +45,48 @@ export function newestSource<T extends VersionedSource>(sources: T[]): T | null 
   return sources.some((s) => s !== best && releasedMs(s) < bestMs) ? best : null;
 }
 
+/** Когда раздача обновлялась (появилась её версия в каталоге), мс; 0 — неизвестно */
+export const sourceUpdatedMs = releasedMs;
+
+/**
+ * Числа версии для сравнения: первая цепочка «1.5.9.0», затем номер сборки («Build 22377325»).
+ * Подписи раздачи («+ DLC», «Deluxe Edition») и пометки в скобках не учитываются.
+ * null — в строке нет номера («версия неизвестна»).
+ */
+function versionNumbers(raw?: string): number[] | null {
+  const v = String(raw || '').replace(/\[[^\]]*\]/g, ' ');
+  const main = /(\d+(?:[._]\d+)*)/.exec(v);
+  if (!main) return null;
+  const nums = main[1].split(/[._]/).map((n) => Number(n) || 0);
+  const build = /build\s*(\d+)/i.exec(v);
+  // сборка — отдельным последним разрядом, если первой цепочкой была не она
+  if (build && build.index > main.index) nums.push(Number.MAX_SAFE_INTEGER, Number(build[1]) || 0);
+  return nums;
+}
+
+/** Сравнение версий раздач: >0 — a новее. Без номера версии — в конце. */
+export function compareSourceVersions(a?: string, b?: string): number {
+  const x = versionNumbers(a);
+  const y = versionNumbers(b);
+  if (!x || !y) return (x ? 1 : 0) - (y ? 1 : 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+export type SourceSort = 'default' | 'version' | 'updated';
+
+/** Раздачи в порядке выбранной сортировки; при равенстве — порядок администратора */
+export function sortSources<T extends VersionedSource>(sources: T[], mode: SourceSort): T[] {
+  if (mode === 'default') return orderNewestFirst(sources).list;
+  const cmp = mode === 'version'
+    ? (a: T, b: T) => compareSourceVersions(b.origin_version, a.origin_version) || releasedMs(b) - releasedMs(a)
+    : (a: T, b: T) => releasedMs(b) - releasedMs(a);
+  return sources.map((s, i) => ({ s, i })).sort((a, b) => cmp(a.s, b.s) || a.i - b.i).map((x) => x.s);
+}
+
 /** Раздачи в порядке показа: самая свежая — первой, остальные — как расставил администратор */
 export function orderNewestFirst<T extends VersionedSource>(sources: T[]): { list: T[]; newest: T | null } {
   const newest = newestSource(sources);
