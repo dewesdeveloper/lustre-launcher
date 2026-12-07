@@ -41,8 +41,12 @@ type LocalUnlock = { name: string; unlocked_at: number };
  */
 export type LocalBuild = 'gog' | 'no-steam' | null;
 
-export async function getGameAchievements(gameId: number): Promise<GameAchievements> {
-  return (await api.get(`/games/${gameId}/achievements`)).data;
+/**
+ * revealHidden — попросить у сервера названия и описания скрытых достижений, которые ещё не открыты
+ * (игрок сам решил посмотреть их заранее). Сервер без поддержки параметра отдаёт их пустыми.
+ */
+export async function getGameAchievements(gameId: number, opts: { revealHidden?: boolean } = {}): Promise<GameAchievements> {
+  return (await api.get(`/games/${gameId}/achievements`, opts.revealHidden ? { params: { reveal_hidden: 1 } } : undefined)).data;
 }
 
 export async function getUserAchievements(userId: number): Promise<UserAchievementsSummary> {
@@ -137,20 +141,44 @@ export async function syncLocalAchievements(
   return { sync: await syncAchievements(gameId, unlocked), build };
 }
 
-/** Слушать достижения, открытые во время игры: на сервер и уведомление. Возвращает отписку. */
+const rawAchievement = (u: LocalUnlock): Achievement => ({
+  name: u.name, display_name: '', description: '', icon: '', icon_gray: '', hidden: false, global_percent: 0, unlocked_at: null,
+});
+
+/**
+ * Слушать достижения, открытые во время игры: на сервер и уведомление. Возвращает отписку.
+ * Лаунчер присылает только то, чего не было в файлах эмулятора при запуске игры, поэтому
+ * уведомление показывается о каждом присланном достижении — даже если сервер его уже знал
+ * (страницу игры открыли во время игры и она успела отправить файлы сама).
+ */
 export function listenAchievementUnlocks(): () => void {
   const bridge = electron()?.achievements;
   if (!bridge?.onUnlocked) return () => {};
   return bridge.onUnlocked(async (e: { catalogId: number; name?: string; unlocked: LocalUnlock[] }) => {
-    if (!e?.catalogId || !e.unlocked?.length) return;
+    if (!e?.unlocked?.length) return;
+    // игра не связана с каталогом — на сервер отправить некуда, но об открытии всё равно сообщаем
+    if (!e.catalogId) {
+      const plain = e.unlocked.filter((u) => !u.name.startsWith(CRC_PREFIX));
+      if (plain.length) notifyAchievements(plain.map(rawAchievement), e.name || '');
+      return;
+    }
     const unlocked = await resolveCrcNames(e.catalogId, e.unlocked);
     if (!unlocked.length) return;
     try {
       const res = await syncAchievements(e.catalogId, unlocked);
-      if (res.new?.length) notifyAchievements(res.new, e.name || '');
+      // регистр api-имени у эмулятора может не совпадать со схемой Steam
+      const key = (n: string) => n.toLowerCase();
+      const byName = new Map<string, Achievement>((res.new || []).map((a) => [key(a.name), a]));
+      if (unlocked.some((u) => !byName.has(key(u.name)))) {
+        // сервер их уже знал — названия и картинки берём из списка достижений игры
+        try {
+          for (const a of (await getGameAchievements(e.catalogId)).achievements) if (!byName.has(key(a.name))) byName.set(key(a.name), a);
+        } catch { /* без списка — покажем техническое имя */ }
+      }
+      notifyAchievements(unlocked.map((u) => byName.get(key(u.name)) || rawAchievement(u)), e.name || '');
     } catch {
       // нет сети или не вошли — покажем хотя бы техническое имя, на сервер уйдёт при следующем заходе
-      notifyAchievements(unlocked.map((u) => ({ name: u.name, display_name: '', description: '', icon: '', icon_gray: '', hidden: false, global_percent: 0, unlocked_at: null })), e.name || '');
+      notifyAchievements(unlocked.map(rawAchievement), e.name || '');
     }
   });
 }

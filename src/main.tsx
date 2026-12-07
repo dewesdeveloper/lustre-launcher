@@ -18,6 +18,7 @@ import { initLauncherThemeSync } from './components/profileThemes';
 import { initDeviceInfo } from './utils/deviceInfo';
 import { initUiFont } from './utils/uiFont';
 import { initWindowIdle } from './utils/windowIdle';
+import { initHoliday } from './utils/holiday';
 import { admin } from './admin';
 
 // Переход на BrowserRouter: старые ссылки вида site.com/#/store (HashRouter)
@@ -39,6 +40,7 @@ admin?.onAppStart?.();
 initLauncherThemeSync();
 initUiFont();
 initWindowIdle();
+initHoliday(); // holiday: новогоднее оформление по датам/настройке
 
 initDeviceInfo().finally(() => {
   createRoot(document.getElementById('root')!).render(

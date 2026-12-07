@@ -71,14 +71,27 @@ function buildTrayMenu(games = []) {
   ]))
 }
 
-function createTray() {
+// Новогодняя иконка трея (holiday): окно лаунчера присылает tray-holiday по датам/настройке
+let trayHoliday = false
+function trayIcon() {
   let icon; try {
-    icon = nativeImage.createFromPath(path.join(__dirname, '../build/tray.png'))
+    if (trayHoliday) icon = nativeImage.createFromPath(path.join(__dirname, '../build/tray-holiday.png'))
+    if (!icon || icon.isEmpty()) icon = nativeImage.createFromPath(path.join(__dirname, '../build/tray.png'))
     if (icon.isEmpty()) icon = nativeImage.createFromPath(path.join(__dirname, '../build/icon.png'))
     if (icon.isEmpty()) throw 0
     icon = icon.resize({ width: 16, height: 16 })
   } catch { icon = nativeImage.createEmpty() }
-  tray = new Tray(icon); tray.setToolTip('LustreHub'); buildTrayMenu()
+  return icon
+}
+
+function setTrayHoliday(on) {
+  if (trayHoliday === !!on) return
+  trayHoliday = !!on
+  if (tray && !tray.isDestroyed()) tray.setImage(trayIcon())
+}
+
+function createTray() {
+  tray = new Tray(trayIcon()); tray.setToolTip('LustreHub'); buildTrayMenu()
   tray.on('double-click', () => { if (getMain()) { getMain().show(); getMain().focus() } })
 }
 
@@ -146,6 +159,8 @@ function openAccountPicker(hideMain = false) {
 
 /** IPC окон: настройки, друзья, сообщения, OAuth, звонки из других окон, масштаб, «Кто играет?» */
 function registerIpc(ipcMain) {
+  ipcMain.on('tray-holiday', (e, on) => setTrayHoliday(on))
+
   // «Назад» в настройках: отдельное окно закрываем; false — настройки открыты в главном окне (трей)
   ipcMain.handle('close-settings-window', (e) => {
     const w = BrowserWindow.fromWebContents(e.sender)

@@ -36,12 +36,14 @@ export const RU_OPTIONS: { id: Exclude<RuLang, ''>; label: string }[] = [
 
 export const SOURCE_LABEL: Record<string, string> = {
   torrent: 'Торрент', direct: 'Прямая ссылка', itch: 'itch.io', pixeldrain: 'Pixeldrain',
-  mega: 'MEGA', mediafire: 'MediaFire', gofile: 'Gofile', mixdrop: 'Mixdrop', browser: 'Через браузер',
+  mega: 'MEGA', mediafire: 'MediaFire', gofile: 'Gofile', mixdrop: 'Mixdrop', browser: 'Через браузер', f95: 'F95zone',
 };
 
 /** Виды источников игры (у старых игр без источников — торрент по magnet) */
 export function sourceKinds(game: any): string[] {
-  const kinds = (game.sources || []).map((s: any) => String(s.kind || 'torrent'));
+  // тред F95zone — отдельный пункт фильтра, хотя по типу это «через браузер»
+  const kinds = (game.sources || []).map((s: any) =>
+    s.site === 'f95' || (s.kind === 'browser' && /f95zone\.to\//i.test(String(s.url || ''))) ? 'f95' : String(s.kind || 'torrent'));
   if (kinds.length === 0 && game.magnet_uri) kinds.push('torrent');
   return kinds;
 }

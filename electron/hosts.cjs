@@ -40,6 +40,27 @@ function hostKind(url, kind) {
   return 'direct'
 }
 
+/** Известный файлообменник (из тех, что открываются во встроенном окне или качаются лаунчером) */
+function isFileHost(url) {
+  const host = hostOf(url)
+  return !!host && (hostKind(url) !== 'direct' || BROWSER_HOSTS.some((re) => re.test(host)))
+}
+
+/**
+ * Ссылка на файл, который лаунчер скачает сам (Pixeldrain, MEGA, MediaFire), — а не на главную
+ * сервиса или его служебные страницы. По ней встроенное окно отдаёт загрузку лаунчеру.
+ */
+function nativeFileLink(url) {
+  const kind = hostKind(url)
+  let u
+  try { u = new URL(String(url)) } catch { return false }
+  if (kind === 'pixeldrain') return /^\/(u|l|api\/file|api\/list)\/[\w-]+/i.test(u.pathname)
+  // ключ расшифровки — после #; без него файл не скачать
+  if (kind === 'mega') return /^\/(file|folder)\/[\w-]+$/i.test(u.pathname) ? u.hash.length > 1 : /^#F?![\w-]+![\w-]+/.test(u.hash)
+  if (kind === 'mediafire') return /^\/(file|file_premium|download)\/\w+/i.test(u.pathname)
+  return false
+}
+
 /** Pixeldrain: файл — прямой поток API, папка (список) — zip-архив целиком */
 function pixeldrainUrl(url) {
   const m = /pixeldrain\.(?:com|net)\/(u|l|api\/file|api\/list)\/([\w-]+)/i.exec(String(url))
@@ -83,4 +104,4 @@ function hostLabel(url) {
   return host || 'сайт'
 }
 
-module.exports = { hostKind, hostOf, hostLabel, pixeldrainUrl, parseMediafirePage, resolveMediafire, BROWSER_UA }
+module.exports = { hostKind, hostOf, isFileHost, nativeFileLink, hostLabel, pixeldrainUrl, parseMediafirePage, resolveMediafire, BROWSER_UA }

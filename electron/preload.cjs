@@ -136,6 +136,7 @@ contextBridge.exposeInMainWorld('electron', {
     remove: (key) => ipcRenderer.sendSync('secure-store:remove', key),
   },
   updateTrayGames: (games) => ipcRenderer.send('update-tray-games', games),
+  setTrayHoliday: (on) => ipcRenderer.send('tray-holiday', !!on),
   onNavigate: (callback) => ipcRenderer.on('navigate', (event, route) => callback(route)),
   // Демонстрация экрана: список источников + выбор конкретного
   getDesktopSources: () => ipcRenderer.invoke('desktop-sources'),
@@ -261,6 +262,8 @@ contextBridge.exposeInMainWorld('electron', {
   },
   // идущие установки (их состояние переживает переход между страницами)
   getInstallStatus: () => ipcRenderer.invoke('install-status'),
+  // пропустить идущую проверку Защитником (большой архив проверяется десятки минут)
+  skipDefenderScan: (id) => ipcRenderer.invoke('skip-defender-scan', id),
   onInstallProgress: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('install-progress', handler);

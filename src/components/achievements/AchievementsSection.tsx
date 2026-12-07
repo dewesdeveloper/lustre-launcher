@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, EyeOff, Loader2, Lock, RefreshCw, Trophy } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, Loader2, Lock, RefreshCw, Trophy } from 'lucide-react';
 import {
   getGameAchievements, notifyAchievements, syncLocalAchievements,
   type Achievement, type GameAchievements, type LocalBuild,
@@ -8,6 +8,11 @@ import {
 type Filter = 'all' | 'unlocked' | 'locked';
 
 const PREVIEW = 8;
+
+// «Показать скрытые»: выбор игрока запоминается на этом устройстве (по умолчанию скрыты)
+const REVEAL_KEY = 'lh.achievements.revealHidden';
+const loadReveal = () => { try { return localStorage.getItem(REVEAL_KEY) === '1'; } catch { return false; } };
+const saveReveal = (on: boolean) => { try { localStorage.setItem(REVEAL_KEY, on ? '1' : '0'); } catch { /* квота */ } };
 
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -19,10 +24,13 @@ function rarity(p: number): { label: string; cls: string } {
   return { label: '', cls: 'text-[var(--muted)]' };
 }
 
-function Row({ a }: { a: Achievement }) {
+function Row({ a, revealAll }: { a: Achievement; revealAll: boolean }) {
   const [broken, setBroken] = useState(false);
+  // раскрыть одно скрытое достижение (только на время просмотра страницы)
+  const [peek, setPeek] = useState(false);
   const open = !!a.unlocked_at;
-  const secret = a.hidden && !open;
+  const hiddenLocked = a.hidden && !open;
+  const secret = hiddenLocked && !revealAll && !peek;
   const r = rarity(a.global_percent);
   const icon = open ? a.icon : a.icon_gray || a.icon;
   return (
@@ -38,12 +46,25 @@ function Row({ a }: { a: Achievement }) {
       </div>
       <div className="min-w-0 flex-1">
         <p className={`truncate tl-head text-[11px] font-bold uppercase tracking-[0.1em] ${open ? 'text-white' : 'text-pearl/60'}`}>
-          {secret ? 'Скрытое достижение' : a.display_name || a.name}
+          {secret ? 'Скрытое достижение' : a.display_name || (hiddenLocked ? 'Скрытое достижение' : a.name)}
+          {hiddenLocked && !secret && <span className="ml-2 align-middle text-[9px] tracking-[0.14em] text-amber-300/80">скрытое</span>}
         </p>
         <p className="tl-term mt-0.5 line-clamp-2 text-[14px] leading-snug text-[var(--muted)]">
-          {secret ? 'Описание откроется после получения' : a.description || '—'}
+          {secret
+            ? 'Описание откроется после получения'
+            : a.description || (hiddenLocked ? 'Сервер пока не отдаёт описание скрытых достижений — видна только иконка' : '—')}
         </p>
       </div>
+      {hiddenLocked && !revealAll && (
+        <button
+          type="button"
+          onClick={() => setPeek((v) => !v)}
+          className="shrink-0 p-1.5 text-[var(--muted-2)] hover:text-white"
+          title={peek ? 'Снова скрыть' : 'Показать это скрытое достижение'}
+        >
+          {peek ? <EyeOff size={15} /> : <Eye size={15} />}
+        </button>
+      )}
       <div className="shrink-0 text-right">
         {a.global_percent > 0 && (
           <p className={`tl-term text-[14px] ${r.cls}`} title="Доля игроков Steam, открывших достижение">
@@ -73,6 +94,7 @@ export default function AchievementsSection({ gameId, gameTitle, installedId, cl
   const [expanded, setExpanded] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [build, setBuild] = useState<LocalBuild>(null);
+  const [revealHidden, setRevealHidden] = useState(loadReveal);
   const canReadLocal = !!(window as any).electron?.achievements && installedId != null;
 
   const syncLocal = async (d: GameAchievements, notify: boolean) => {
@@ -83,7 +105,7 @@ export default function AchievementsSection({ gameId, gameTitle, installedId, cl
       setBuild(b);
       if (res?.new?.length) {
         if (notify) notifyAchievements(res.new, gameTitle);
-        setData(await getGameAchievements(gameId));
+        setData(await getGameAchievements(gameId, { revealHidden: loadReveal() }));
       }
     } catch { /* нет сети — попробуем при следующем открытии */ } finally {
       setSyncing(false);
@@ -94,7 +116,7 @@ export default function AchievementsSection({ gameId, gameTitle, installedId, cl
     let alive = true;
     setData(null);
     setError(false);
-    getGameAchievements(gameId).then((d) => {
+    getGameAchievements(gameId, { revealHidden: loadReveal() }).then((d) => {
       if (!alive) return;
       setData(d);
       void syncLocal(d, false);
@@ -102,6 +124,15 @@ export default function AchievementsSection({ gameId, gameTitle, installedId, cl
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId, installedId]);
+
+  const toggleReveal = () => {
+    const next = !revealHidden;
+    setRevealHidden(next);
+    saveReveal(next);
+    // тексты скрытых сервер отдаёт только по просьбе — перезапрашиваем список
+    if (next) getGameAchievements(gameId, { revealHidden: true }).then(setData, () => { /* останутся только иконки */ });
+  };
+  const hiddenLockedCount = (data?.achievements || []).filter((a) => a.hidden && !a.unlocked_at).length;
 
   const list = useMemo(() => {
     const all = Array.isArray(data?.achievements) ? data!.achievements : [];
@@ -155,6 +186,16 @@ export default function AchievementsSection({ gameId, gameTitle, installedId, cl
         {([['all', 'Все'], ['unlocked', 'Открытые'], ['locked', 'Не открытые']] as [Filter, string][]).map(([id, label]) => (
           <button key={id} type="button" onClick={() => setFilter(id)} className={`tl-btn ${filter === id ? 'solid' : 'ghost'}`}>{label}</button>
         ))}
+        {hiddenLockedCount > 0 && (
+          <button
+            type="button"
+            onClick={toggleReveal}
+            className={`tl-btn ${revealHidden ? 'solid' : 'ghost'} ml-auto`}
+            title={revealHidden ? 'Снова скрыть названия и описания скрытых достижений' : 'Показать названия, описания и иконки скрытых достижений до их получения (возможны спойлеры)'}
+          >
+            {revealHidden ? <EyeOff size={13} /> : <Eye size={13} />} {revealHidden ? 'Не показывать скрытые' : `Показать скрытые (${hiddenLockedCount})`}
+          </button>
+        )}
       </div>
 
       {shown.length === 0 ? (
@@ -163,7 +204,7 @@ export default function AchievementsSection({ gameId, gameTitle, installedId, cl
         </p>
       ) : (
         <ul className="grid grid-cols-1 gap-2 2xl:grid-cols-2">
-          {shown.map((a) => <Row key={a.name} a={a} />)}
+          {shown.map((a) => <Row key={a.name} a={a} revealAll={revealHidden} />)}
         </ul>
       )}
 

@@ -171,11 +171,32 @@ export const GameCatalog: React.FC = () => {
         setTags(tagList);
         setLoading(false);
 
+        // Весь каталог — одним ответом (GET /games/catalog: снимок на сервере с ETag; повторное
+        // открытие без изменений браузер подтверждает ответом 304 и берёт из HTTP-кэша). Раньше
+        // каталог качался страницами по 100 игр — при 6000+ игр это ~65 запросов на каждое открытие.
+        const chunks = new Map<number, any[]>([[0, firstChunk]]);
+        let snapshot: any[] | null = null;
+        if (total > firstChunk.length) {
+          setLoadingMore(true);
+          try {
+            const res = await api.get('/games/catalog', { signal, timeout: 180_000 });
+            if (Array.isArray(res.data) && res.data.length > 0) snapshot = res.data;
+          } catch {
+            if (cancelled || signal.aborted) return;
+            // старый сервер без снимка или сбой — догружаем по-старому, страницами
+          }
+          if (cancelled) return;
+        }
+        if (snapshot) {
+          collectLangs(snapshot);
+          chunks.clear();
+          chunks.set(0, snapshot);
+          setTotalCount(snapshot.length);
+        }
         // Остальные страницы — в фоне, а в список кладём один раз, когда пришли все:
         // раньше каждая порция перестраивала уже открытую страницу, и игры менялись на глазах
         const offsets: number[] = [];
-        for (let o = PAGE; o < total; o += PAGE) offsets.push(o);
-        const chunks = new Map<number, any[]>([[0, firstChunk]]);
+        if (!snapshot) for (let o = PAGE; o < total; o += PAGE) offsets.push(o);
         if (offsets.length > 0) {
           setLoadingMore(true);
           let failed = false;
@@ -205,7 +226,7 @@ export const GameCatalog: React.FC = () => {
         const langList = sortedLangs();
         setGames(all);
         setAllLanguages(langList);
-        catalogCache = { games: all, total, langs: langList, tags: tagList, at: Date.now() };
+        catalogCache = { games: all, total: snapshot ? all.length : total, langs: langList, tags: tagList, at: Date.now() };
       } catch (err) {
         if (cancelled) return;
         console.error('Failed to load catalog:', err);

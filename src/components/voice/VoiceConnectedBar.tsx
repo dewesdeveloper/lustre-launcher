@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Video, MonitorUp, Loader2 } from 'lucide-react';
+import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Video, MonitorUp, Loader2, GripVertical } from 'lucide-react';
 import {
   leaveVoiceChannel, toggleVoiceMute, toggleVoiceDeaf, toggleVoiceVideo, setVoiceScreenShare, clearVoiceNotice,
 } from '../../api/voiceChannel';
@@ -15,15 +15,133 @@ function fmt(sec: number) {
   return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
 }
 
+
+/* ── Положение и масштаб плашки: перетаскивание за шапку, масштаб за уголок ── */
+const BOX_KEY = 'lh.voiceBar.box.v1';
+const MARGIN = 6;
+export const VOICE_BAR_SCALE_MIN = 0.75;
+export const VOICE_BAR_SCALE_MAX = 1.6;
+type Box = { left: number; bottom: number; scale: number };
+const DEFAULT_BOX: Box = { left: 12, bottom: 12, scale: 1 };
+
+function loadBox(): Box {
+  try {
+    const b = JSON.parse(localStorage.getItem(BOX_KEY) || 'null');
+    if (b && [b.left, b.bottom, b.scale].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+      return { left: b.left, bottom: b.bottom, scale: clampScale(b.scale) };
+    }
+  } catch { /* битое значение — по умолчанию */ }
+  return DEFAULT_BOX;
+}
+function clampScale(s: number) { return Math.min(VOICE_BAR_SCALE_MAX, Math.max(VOICE_BAR_SCALE_MIN, s)); }
+
+/** Удерживает плашку в границах контейнера (окна лаунчера под шапкой). */
+function clampBox(b: Box, el: HTMLElement | null): Box {
+  const parent = el?.offsetParent as HTMLElement | null;
+  if (!el || !parent) return b;
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const pw = parent.clientWidth, ph = parent.clientHeight;
+  const left = Math.round(Math.min(Math.max(MARGIN, b.left), Math.max(MARGIN, pw - w - MARGIN)));
+  const bottom = Math.round(Math.min(Math.max(MARGIN, b.bottom), Math.max(MARGIN, ph - h - MARGIN)));
+  return { left, bottom, scale: b.scale };
+}
+
+function useFloatingBox(active: boolean) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  // saved — что выбрал пользователь (хранится); shown — то же, но прижатое к границам окна
+  const [saved, setSaved] = useState<Box>(loadBox);
+  const [shown, setShown] = useState<Box>(saved);
+  const dragging = useRef(false); // пока тянем — не пересчитываем из сохранённого
+
+  const reclamp = useCallback(() => {
+    if (dragging.current) return;
+    setShown((prev) => {
+      const next = clampBox(saved, ref.current);
+      return prev.left === next.left && prev.bottom === next.bottom && prev.scale === next.scale ? prev : next;
+    });
+  }, [saved]);
+
+  useLayoutEffect(() => { if (active) reclamp(); }, [active, reclamp]);
+  useEffect(() => {
+    if (!active) return;
+    const parent = ref.current?.offsetParent as HTMLElement | null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => reclamp()) : null;
+    if (parent) ro?.observe(parent);
+    if (ref.current) ro?.observe(ref.current);
+    window.addEventListener('resize', reclamp);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', reclamp); };
+  }, [active, reclamp]);
+
+  const commit = (b: Box) => {
+    dragging.current = false;
+    const c = clampBox(b, ref.current);
+    setSaved(c); setShown(c);
+    try { localStorage.setItem(BOX_KEY, JSON.stringify(c)); } catch { /* квота */ }
+  };
+
+  /** Перетаскивание: тянем за шапку (кроме кнопок). */
+  const onDragStart = (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const el = ref.current; if (!el) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, start = shown;
+    let last = start;
+    const move = (ev: PointerEvent) => {
+      last = clampBox({ ...start, left: start.left + ev.clientX - sx, bottom: start.bottom - (ev.clientY - sy) }, el);
+      setShown(last);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      document.body.style.userSelect = '';
+      commit(last);
+    };
+    document.body.style.userSelect = 'none';
+    dragging.current = true;
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+
+  /** Масштаб: тянем правый верхний уголок (плашка привязана к левому нижнему углу). */
+  const onResizeStart = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const el = ref.current; if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, start = shown;
+    const w0 = el.offsetWidth, h0 = el.offsetHeight;
+    let last = start;
+    const move = (ev: PointerEvent) => {
+      // по диагонали: берём большее из относительных изменений ширины и высоты
+      const k = Math.max((w0 + ev.clientX - sx) / w0, (h0 - (ev.clientY - sy)) / h0);
+      last = { ...start, scale: Math.round(clampScale(start.scale * k) * 100) / 100 };
+      setShown(last);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      document.body.style.userSelect = '';
+      // после смены размера плашка могла вылезти за край — прижимаем на следующем кадре
+      requestAnimationFrame(() => commit(last));
+    };
+    document.body.style.userSelect = 'none';
+    dragging.current = true;
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+
+  const reset = () => commit(DEFAULT_BOX);
+
+  return { ref, box: shown, onDragStart, onResizeStart, reset };
+}
+
 /**
  * Плашка «Голосовая связь подключена» (как внизу слева в Discord): видна на любой
  * странице лаунчера, пока вы в голосовом канале. Клик по названию — к каналу.
+ * Шапку можно тянуть мышью, уголок справа сверху меняет масштаб (двойной клик —
+ * вернуть как было); положение и масштаб запоминаются.
  */
 export default function VoiceConnectedBar() {
   const v = useVoice();
   const navigate = useNavigate();
   const [now, setNow] = useState(Date.now());
   const [picker, setPicker] = useState(false);
+  const fb = useFloatingBox(v.status !== 'idle');
 
   useEffect(() => {
     if (v.status === 'idle') return;
@@ -55,8 +173,20 @@ export default function VoiceConnectedBar() {
     }`;
 
   return (
-    <div className="absolute left-3 bottom-3 z-[60] w-[290px] vc-pop bg-[#0d0a14]/95 backdrop-blur border border-[var(--line-2)] shadow-[0_10px_30px_rgba(0,0,0,.6),var(--glow-sm)]">
-      <div className="flex items-center gap-2 px-3 pt-2.5">
+    // внешний блок — позиция в пикселях окна, внутренний — масштаб (CSS zoom меняет и раскладку,
+    // поэтому размер внешнего блока всегда равен видимому размеру плашки)
+    <div ref={fb.ref} style={{ left: fb.box.left, bottom: fb.box.bottom }} className="absolute z-[60] vc-pop group/vb">
+    <div
+      style={{ zoom: fb.box.scale }}
+      className="w-[290px] bg-[#0d0a14]/95 backdrop-blur border border-[var(--line-2)] shadow-[0_10px_30px_rgba(0,0,0,.6),var(--glow-sm)]"
+    >
+      <div
+        onPointerDown={fb.onDragStart}
+        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button')) fb.reset(); }}
+        className="flex items-center gap-2 pl-1.5 pr-3 pt-2.5 cursor-grab active:cursor-grabbing select-none"
+        title="Потяните, чтобы переместить"
+      >
+        <GripVertical size={12} className="text-pearl/30 group-hover/vb:text-pearl/60 shrink-0 -mr-1" />
         {connected
           ? <span className="w-2 h-2 bg-[var(--green2)] shadow-[0_0_6px_var(--green2)]" />
           : <Loader2 size={12} className="animate-spin text-amber-300" />}
@@ -87,6 +217,13 @@ export default function VoiceConnectedBar() {
         <button className={btn(v.sharing)} onClick={share} title="Демонстрация экрана" disabled={!connected}><MonitorUp size={15} /></button>
         {v.notice && <span className="ml-1 tl-term text-[13px] text-amber-200/90 truncate" title={v.notice}>{v.notice}</span>}
       </div>
+    </div>
+      <div
+        onPointerDown={fb.onResizeStart}
+        onDoubleClick={fb.reset}
+        title="Потяните, чтобы изменить размер (двойной клик — сбросить положение и размер)"
+        className="absolute top-0 right-0 w-3.5 h-3.5 cursor-nesw-resize border-t-2 border-r-2 border-transparent group-hover/vb:border-[var(--line-2)] hover:!border-accent"
+      />
       {picker && (
         <ScreenSourcePicker open onClose={() => setPicker(false)} onPick={(s: DesktopSource) => { setPicker(false); void setVoiceScreenShare(true, s.id); }} />
       )}

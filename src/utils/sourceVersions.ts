@@ -17,7 +17,9 @@ export type VersionedSource = {
 /** «Какая это раздача»: страница трекера и раздача на ней (как sourceChain на сервере); '' — введена вручную */
 export function sourceChain(s: VersionedSource): string {
   if (!s.origin_url) return '';
-  const id = (s.origin_title || '').trim() || `#${s.origin_key || ''}`;
+  let id = (s.origin_title || '').trim();
+  if (!id) id = `#${s.origin_key || ''}`;
+  else if ((s.origin_key || '').includes('#')) id += `#${(s.origin_key || '').split('#')[1]}`; // зеркала хранилища: MEGA, Pixeldrain…
   return `${s.origin_url}|${id.toLowerCase()}`;
 }
 

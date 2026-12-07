@@ -21,6 +21,7 @@ import defender from './defender.cjs'
 import cloudSaves from './cloudSaves.cjs'
 import uninstallEntry from './uninstallEntry.cjs'
 import achievements from './achievements.cjs'
+import muteInstaller from './muteInstaller.cjs'
 import crackCheck from './crackCheck.cjs'
 import crackApply from './crackApply.cjs'
 import emuConfig from './emuConfig.cjs'
@@ -981,6 +982,57 @@ function baseDomain(host) {
   return String(host || '').split('.').slice(-2).join('.')
 }
 
+/** Скрипт подсказки во встроенном окне: плашка внизу страницы, закрывается крестиком */
+function hostBrowserHint(host) {
+  const f95 = /(^|\.)f95zone\.to$/.test(host)
+  const text = f95
+    ? 'Нажмите ссылку для Windows (Win/PC) в разделе DOWNLOAD. Pixeldrain и MEGA лаунчер скачает сам, с докачкой; с других сайтов — нажмите на них «Скачать». Игра установится сама.'
+    : 'Нажмите «Скачать» на странице — лаунчер перехватит файл, окно закроется, а игра установится сама. Прогресс — в «Загрузках».'
+  const loginText = 'Войдите в аккаунт F95zone (Log in вверху страницы): без входа ссылки на скачивание скрыты. После входа окно само прокрутится к разделу DOWNLOAD.'
+  return `(() => {
+    if (window.top !== window || document.getElementById('lustre-hint')) return
+    let text = ${JSON.stringify(text)}
+    if (${f95}) {
+      // XenForo: у гостя <html data-logged-in="false">
+      const guest = document.documentElement.getAttribute('data-logged-in') === 'false'
+      if (guest) text = ${JSON.stringify(loginText)}
+      // тред игры: сразу к разделу DOWNLOAD первого сообщения
+      const body = document.querySelector('.message-threadStarterPost .bbWrapper, article.message .bbWrapper')
+      if (!guest && body) {
+        const find = () => Array.from(body.querySelectorAll('b, strong, span, div')).find((el) => /^\\s*downloads?\\s*:?\\s*$/i.test(el.textContent || ''))
+        const go = () => {
+          const el = find()
+          if (!el) return
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          el.style.outline = '2px solid #6d5dfc'
+          el.style.outlineOffset = '6px'
+        }
+        // ещё раз — когда картинки над разделом догрузятся и сдвинут страницу
+        setTimeout(go, 400)
+        let moved = false
+        addEventListener('wheel', () => { moved = true }, { once: true, passive: true })
+        setTimeout(() => { if (!moved) go() }, 2500)
+      }
+    }
+    const bar = document.createElement('div')
+    bar.id = 'lustre-hint'
+    bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;z-index:2147483647;display:flex;gap:12px;align-items:center;padding:12px 16px;background:#0d0f1a;color:#e8e8f0;border:1px solid #6d5dfc;border-radius:8px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)'
+    const label = document.createElement('b')
+    label.textContent = 'Lustre'
+    label.style.cssText = 'color:#9d8cff;flex:none'
+    const msg = document.createElement('span')
+    msg.textContent = text
+    msg.style.flex = '1'
+    const close = document.createElement('button')
+    close.textContent = '✕'
+    close.title = 'Скрыть'
+    close.style.cssText = 'flex:none;background:none;border:0;color:#aaa;font-size:16px;cursor:pointer'
+    close.onclick = () => bar.remove()
+    bar.append(label, msg, close)
+    document.body.appendChild(bar)
+  })()`
+}
+
 function openHostBrowser({ url, gameId, gameTitle }) {
   if (!/^https?:\/\//i.test(String(url || ''))) return { error: 'Некорректная ссылка' }
   const site = baseDomain(hosts.hostOf(url))
@@ -993,15 +1045,41 @@ function openHostBrowser({ url, gameId, gameTitle }) {
   })
   win.setMenu(null)
   externalContents.add(win.webContents)
-  // рекламные всплывающие окна не открываем; переход внутри того же сервиса — в этом окне
+  let captured = false
+
+  // Ссылка со страницы (например, из темы F95zone) ведёт на файл Pixeldrain, MEGA или MediaFire —
+  // такие лаунчер качает сам: с докачкой и без диалога «Сохранить как» (MEGA на сайте
+  // сохраняет через системный диалог, и такой файл лаунчер не видит)
+  const handOff = (next) => {
+    if (captured || !hosts.nativeFileLink(next)) return false
+    const res = httpDownloadStart({ url: next, kind: hosts.hostKind(next), gameId, gameTitle })
+    if (!res || res.error || res.browser) return false // не вышло — пусть страница откроется как есть
+    captured = true
+    win.destroy()
+    if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus() }
+    return true
+  }
+
+  // Новые окна: файл — забираем, другой файлообменник или тот же сайт — открываем в этом окне,
+  // остальное (реклама) не открываем. Переход на файлообменник сайты вроде F95zone делают через
+  // window.open — раньше он молча отклонялся, и страница зависала на «Opening…»
   win.webContents.setWindowOpenHandler(({ url: next }) => {
-    if (baseDomain(hosts.hostOf(next)) === site) win.loadURL(next)
+    if (handOff(next)) return { action: 'deny' }
+    const nextHost = hosts.hostOf(next)
+    if (baseDomain(nextHost) === site || hosts.isFileHost(next)) win.loadURL(next, { userAgent: hosts.BROWSER_UA })
     return { action: 'deny' }
   })
+  const interceptNav = (e, next) => { if (handOff(next)) e.preventDefault() }
+  win.webContents.on('will-navigate', interceptNav)
+  win.webContents.on('will-redirect', interceptNav)
   win.webContents.on('page-title-updated', (e) => e.preventDefault())
+  // dom-ready, а не did-finish-load: тот ждёт всю рекламу, и подсказка появлялась через ~10 с
+  win.webContents.on('dom-ready', () => {
+    if (win.isDestroyed()) return
+    win.webContents.executeJavaScript(hostBrowserHint(hosts.hostOf(win.webContents.getURL()))).catch(() => {})
+  })
 
   const ses = session.fromPartition(FILEHOST_PARTITION)
-  let captured = false
   const onWillDownload = (_e, item, contents) => {
     if (contents !== win.webContents || captured) return
     captured = true
@@ -1147,6 +1225,15 @@ function sendInstallProgress(payload) {
 
 ipcMain.handle('install-status', () => [...installStatus.values()])
 
+// идущие проверки Защитником: gameId → AbortController (кнопка «Пропустить проверку»)
+const scanAborts = new Map()
+ipcMain.handle('skip-defender-scan', (_e, gameId) => {
+  const ctl = scanAborts.get(gameId)
+  if (!ctl) return false
+  ctl.abort()
+  return true
+})
+
 // Установка игры. Вынесена в отдельную функцию, чтобы обёртка могла
 // отслеживать занятость лаунчера (нельзя предлагать перезапуск под обновление,
 // пока идёт установка).
@@ -1206,40 +1293,49 @@ async function installGameImpl(gameId, opts = {}) {
   installStatus.set(gameId, { ...(installStatus.get(gameId) || {}), gameId, catalogId, phase: 'install', percent: -1 })
 
   if (!opts.skipScan) {
-    sendInstallProgress({ gameId, catalogId, phase: 'scan', percent: -1 })
+    // проверку большого архива игрок может пропустить кнопкой в карточке загрузки (skip-defender-scan)
+    const scanAbort = new AbortController()
+    scanAborts.set(gameId, scanAbort)
+    sendInstallProgress({ gameId, catalogId, phase: 'scan', percent: -1, scanStartedAt: Date.now() })
     // Журнал защиты: что постоянная защита Windows уже удалила или убрала в карантин, пока шла
     // загрузка. Проверка scanPath таких файлов не видит — их нет на диске. Берём записи с момента
     // появления папки раздачи (с запасом), чтобы не показывать находки прошлых загрузок.
     let since = 0
     try { since = fs.statSync(contentPath).birthtimeMs - 10 * 60 * 1000 } catch { /* нет даты — все записи */ }
     const [scan, sha256, journal] = await Promise.all([
-      defender.scanPath(contentPath),
-      defender.sha256File(contentPath),
+      defender.scanPath(contentPath, { signal: scanAbort.signal }),
+      defender.sha256File(contentPath, { signal: scanAbort.signal }),
       defender.journal(contentPath, { since }).catch(() => []),
     ])
-    // «Разрешено» — игрок сам разрешил файл в Защитнике раньше: это не повод останавливать установку
-    const removed = journal.filter((j) => j.action !== 'allowed')
-    const threats = [...new Set([...scan.threats, ...removed.map((j) => j.threat).filter(Boolean)])]
-    const verdict = scan.status === 'threat' || removed.length ? 'threat' : scan.status
-    if ((verdict === 'clean' || verdict === 'threat') && catalogId > 0 && sourceKey) {
-      try {
-        mainWindow?.webContents.send('scan-result', {
-          gameId: catalogId, sourceKey, sha256, verdict, threats,
-          // файлы из журнала — без SHA-256: их уже нет на диске
-          files: [...(scan.files || []), ...removed.map((j) => ({ threat: j.threat, path: j.file.replace(/\\/g, '/'), sha256: '' }))].slice(0, 20),
-          engine: scan.engine || 'Windows Defender',
-        })
-      } catch { /* окно закрыто */ }
-    }
-    if (verdict === 'threat') {
-      sendInstallProgress({ gameId, catalogId, phase: 'idle', percent: -1 })
-      const names = threats.length ? threats.join(', ') : 'угроза'
-      const what = removed.length ? ` (уже удалено или в карантине: ${removed.length})` : ''
-      return {
-        error: `Защитник Windows нашёл: ${names}${what}. Установка остановлена.`,
-        threat: true, threats, sourceKey,
-        // что Защитник уже сделал с файлами раздачи — по журналу защиты
-        journal: removed.slice(0, 20),
+    scanAborts.delete(gameId)
+    // пропущенная проверка: итог не отправляется в каталог и установку не останавливает
+    const skipped = scanAbort.signal.aborted
+    sendInstallProgress({ gameId, catalogId, phase: 'install', percent: -1, scanStartedAt: 0 })
+    if (!skipped) {
+      // «Разрешено» — игрок сам разрешил файл в Защитнике раньше: это не повод останавливать установку
+      const removed = journal.filter((j) => j.action !== 'allowed')
+      const threats = [...new Set([...scan.threats, ...removed.map((j) => j.threat).filter(Boolean)])]
+      const verdict = scan.status === 'threat' || removed.length ? 'threat' : scan.status
+      if ((verdict === 'clean' || verdict === 'threat') && catalogId > 0 && sourceKey) {
+        try {
+          mainWindow?.webContents.send('scan-result', {
+            gameId: catalogId, sourceKey, sha256, verdict, threats,
+            // файлы из журнала — без SHA-256: их уже нет на диске
+            files: [...(scan.files || []), ...removed.map((j) => ({ threat: j.threat, path: j.file.replace(/\\/g, '/'), sha256: '' }))].slice(0, 20),
+            engine: scan.engine || 'Windows Defender',
+          })
+        } catch { /* окно закрыто */ }
+      }
+      if (verdict === 'threat') {
+        sendInstallProgress({ gameId, catalogId, phase: 'idle', percent: -1 })
+        const names = threats.length ? threats.join(', ') : 'угроза'
+        const what = removed.length ? ` (уже удалено или в карантине: ${removed.length})` : ''
+        return {
+          error: `Защитник Windows нашёл: ${names}${what}. Установка остановлена.`,
+          threat: true, threats, sourceKey,
+          // что Защитник уже сделал с файлами раздачи — по журналу защиты
+          journal: removed.slice(0, 20),
+        }
       }
     }
   }
@@ -1750,6 +1846,8 @@ async function startWizard(id, installerPath, suggestedDir) {
   }
   const launchRes = await launchInstaller(installerPath, dirArgs || [])
   if (noDir && launchRes?.ok) runningWizards.add(id)
+  // музыка мастера репака (FitGirl, DODI…): глушим аудиосессии установщика, не трогая громкость системы
+  if (launchRes?.ok && launchRes.pid) muteInstaller.muteInstallerAudio({ pid: launchRes.pid, installerPath, targetDir: suggestedDir })
   return { launchRes, noDir }
 }
 
@@ -1964,7 +2062,9 @@ function startGameSession(entry, { viaButton = false } = {}) {
   const startedAt = Date.now()
   registerGame({ ...entry, lastPlayedAt: startedAt })
   // Учёт времени игры: process-watcher растит playtimeMs, пока процесс жив
-  const stopAchievements = watchAchievements(entry)
+  // запуск в обход лаунчера замечается с опозданием до EXTERNAL_GAME_SCAN_MS — достижения,
+  // полученные за это время, тоже считаются новыми
+  const stopAchievements = watchAchievements(entry, viaButton ? startedAt : startedAt - EXTERNAL_GAME_SCAN_MS)
   playtime.track({ ...entry, lastPlayedAt: Date.now() }, () => {
     stopAchievements()
     // игра закрылась — сообщим рендереру (сброс статуса «Играет в …» + отчёт сессии)
@@ -2008,14 +2108,24 @@ async function scanExternalGameLaunches() {
 // --- Достижения Steam из файлов эмулятора в репаке (см. electron/achievements.cjs) ---
 // appid игры Steam знает рендерер (ссылка на магазин в каталоге): страница игры сообщает его,
 // и он запоминается в записи установленной игры — чтобы следить за достижениями во время игры.
-function watchAchievements(entry) {
-  const cur = loadRegistry().find((g) => g.id === entry.id) || entry
-  const appId = Number(cur.steamAppId) || 0
+function watchAchievements(entry, since = 0) {
+  let cur = loadRegistry().find((g) => g.id === entry.id) || entry
+  let appId = Number(cur.steamAppId) || 0
+  if (!appId && cur.installPath) {
+    // страницу игры не открывали — appid не привязан; берём его из файлов эмулятора в папке игры
+    appId = achievements.appIdFromGameDir(cur.installPath)
+    if (appId) {
+      console.log('[Achievements] appid из файлов эмулятора:', cur.name, appId)
+      try { registerGame({ ...cur, steamAppId: appId }) } catch { /* запишем в следующий раз */ }
+    }
+  }
   if (!appId) return () => {}
-  const catalogId = Number(cur.catalogId) || 0
   return achievements.watch(appId, cur.installPath || '', (unlocked) => {
+    // catalogId перечитываем: страницу игры могли открыть уже во время игры (achievements-bind)
+    cur = loadRegistry().find((g) => g.id === entry.id) || cur
+    const catalogId = Number(cur.catalogId) || 0
     try { mainWindow?.webContents.send('achievements-unlocked', { id: entry.id, catalogId, appId, name: cur.name, unlocked }) } catch { /* окно закрыто */ }
-  })
+  }, { since })
 }
 ipcMain.handle('achievements-read', (e, { id, appId } = {}) => {
   const entry = id != null ? loadRegistry().find((g) => g.id === id) : null

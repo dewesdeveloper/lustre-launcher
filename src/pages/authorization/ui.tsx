@@ -3,6 +3,7 @@ import { PageFooter } from './components/PageFooter'
 import { PreviewPanel } from './components/PreviewPanel'
 import { WindowControls } from '../navigation/components/WindowControls'
 import { isElectron } from '../../App'
+import { HolidaySnow } from '../../components/HolidayDecor'
 
 export { SocialButton, SocialButtons } from './components/SocialButtons'
 export { OrDivider } from './components/OrDivider'
@@ -21,6 +22,8 @@ export function AuthLayout({ children }: { children: ReactNode }) {
     <div className="flex h-screen overflow-hidden bg-main-bg relative">
       {/* Фон в стиле TL-интерфейса (сетка, как на остальных страницах) */}
       <div className="tl-grid-bg" aria-hidden />
+      {/* holiday: снег и сугроб на экранах входа */}
+      <HolidaySnow />
 
       {/* Перетаскивание окна: страницы входа рендерятся вне MainLayout,
           поэтому у них нет Navbar с appRegion:drag — добавляем полосу-захват. */}

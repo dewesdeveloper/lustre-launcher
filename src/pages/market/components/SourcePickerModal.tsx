@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Download, HardDrive, Globe, Loader2, Users, Radio, Paperclip, ExternalLink, ChevronDown } from "lucide-react";
+import { X, Download, HardDrive, Globe, Loader2, Users, Radio, Paperclip, ExternalLink, ChevronDown, ShieldAlert } from "lucide-react";
 import MarqueeText from "../../../components/ui/MarqueeText";
 import { getTorrentHealth, type LiveHealth, type SourceHealth } from "../../../api/torrentHealth";
 import { useDialog } from "../../../components/Dialogs";
 import { extraAction, extraLinkOk, getSourceExtra, type SourceExtra } from "../../../utils/sourceExtra";
+import { HV_CONFIRM, HV_DETAILS, HV_SHORT, HV_TITLE } from "../../../utils/hypervisor";
 import { newestSource, sortSources, sourceUpdatedMs, type SourceSort, type VersionedSource } from "../../../utils/sourceVersions";
 
 const SORT_KEY = 'lustre_source_sort';
@@ -36,6 +37,8 @@ export interface DownloadSource extends VersionedSource {
   description?: string;
   /** доп. файлы источника: русификатор, патч, DLC — качаются как игра, но не ставятся (utils/sourceExtra.ts) */
   extras?: SourceExtra[] | null;
+  /** обход защиты через гипервизор (HV): нужно отключать защиту Windows — utils/hypervisor.ts */
+  hypervisor?: boolean;
 }
 
 export type { SourceExtra };
@@ -59,6 +62,28 @@ function SourceDescription({ text }: { text: string }) {
           <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} /> {open ? 'Свернуть' : 'Развернуть'}
         </button>
       )}
+    </div>
+  );
+}
+
+/** Предупреждение под HV-раздачей: коротко, подробности с рисками — по кнопке */
+function HypervisorNote() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border border-t-0 border-amber-400/40 bg-amber-400/[.05] px-4 py-2.5">
+      <p className="tl-term text-[15px] text-amber-200/90 flex items-start gap-2">
+        <ShieldAlert size={14} className="shrink-0 mt-0.5 text-amber-300" />
+        <span>{HV_SHORT}</span>
+      </p>
+      {open && <p className="tl-term text-[14px] tl-muted whitespace-pre-line mt-2">{HV_DETAILS}</p>}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="tl-head mt-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300/80 hover:text-amber-200 cursor-pointer"
+      >
+        <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} /> {open ? 'Свернуть' : 'Риски и что придётся сделать'}
+      </button>
     </div>
   );
 }
@@ -190,6 +215,12 @@ function Health({ live, server, checking }: { live?: LiveHealth; server?: Source
 // Сиды и пиры: сразу — последние данные сервера (опрос трекеров раз в 30 минут), затем лаунчер
 // сам спрашивает трекеры раздачи (scrape, без скачивания) и обновляет цифры раз в 30 секунд.
 const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }: Props) => {
+  const dlg = useDialog();
+  // HV-раздачу качаем только после подтверждения: игрок должен знать, что придётся отключать защиту Windows
+  const pick = async (s: DownloadSource) => {
+    if (s.hypervisor && !(await dlg.confirm(HV_CONFIRM))) return;
+    onPick(s);
+  };
   const [server, setServer] = useState<SourceHealth[]>([]);
   const [live, setLive] = useState<Record<string, LiveHealth>>({});
   const [checking, setChecking] = useState(false);
@@ -291,7 +322,7 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
             return (
               <div key={s.id ?? i}>
                 <button
-                  onClick={() => onPick(s)}
+                  onClick={() => void pick(s)}
                   className={`w-full text-left px-4 py-4 border transition-colors flex items-center justify-between gap-4 cursor-pointer hover:bg-[rgb(var(--accent-rgb)/.05)] ${
                     s === newest ? 'border-emerald-400/60 hover:border-emerald-400 bg-emerald-400/[.04]' : 'border-[var(--line)] hover:border-[var(--line-2)]'
                   }`}
@@ -312,6 +343,14 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
                             title="Самая свежая версия раздачи"
                           >
                             Новейшая
+                          </span>
+                        )}
+                        {s.hypervisor && (
+                          <span
+                            className="tl-head shrink-0 border border-amber-400/70 bg-amber-400/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-amber-300"
+                            title={`${HV_TITLE}. ${HV_SHORT}`}
+                          >
+                            HV
                           </span>
                         )}
                         <MarqueeText
@@ -345,6 +384,7 @@ const SourcePickerModal = ({ open, gameId, gameTitle, sources, onPick, onClose }
                     )}
                   </span>
                 </button>
+                {s.hypervisor && <HypervisorNote />}
                 {s.description?.trim() && <SourceDescription text={s.description.trim()} />}
                 {extras.length > 0 && <SourceExtras extras={extras} gameTitle={gameTitle} />}
               </div>

@@ -4,6 +4,7 @@ import MainLayout from '../MainLayout';
 import { Navbar } from '../pages/navigation/Navbar';
 import { useAuth } from '../context/AuthContext';
 import { usePageRefreshKey } from '../utils/pageRefresh';
+import { HolidaySnow } from './HolidayDecor';
 
 /**
  * Оболочка публичного контента: /about, каталог игр, страница игры,
@@ -35,6 +36,7 @@ export function PublicContentShell() {
       <main key={pageKey} data-page-content className="flex-1"><Outlet /></main>
       {/* у /about свой футер с теми же ссылками */}
       {pathname !== '/about' && <SiteFooter />}
+      <HolidaySnow drift={false} />
     </div>
   );
 }

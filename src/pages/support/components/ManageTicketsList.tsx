@@ -98,7 +98,7 @@ export const ManageTicketsList = ({
                 <img src={avatarOf(ticket.author)} alt="" className="w-full h-full object-cover" />
               </span>
               <div className="vt">
-                <b className="truncate">{ticket.subject}</b>
+                <b className="truncate" title={ticket.subject}>{ticket.subject}</b>
                 <div className="vd truncate">
                   <UserLink username={ticket.author?.username} hoverCard={false} className="hover:text-white">{ticket.author?.profile?.display_name || ticket.author?.username}</UserLink> · {CATEGORY_LABEL[ticket.category] || 'Другое'}
                   {last ? ` · ${last.is_staff ? 'Поддержка: ' : ''}${last.content}` : ''}

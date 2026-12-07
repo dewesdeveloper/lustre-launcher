@@ -50,12 +50,13 @@ api.interceptors.response.use((response) => {
     // локально и шлём его в заголовке Authorization.
     const issued = response.data && (response.data as any).token;
     if (typeof issued === 'string' && issued) {
-        // НЕ перезаписываем пользовательскую сессию токеном LiveKit:
-        // POST /calls/token отвечает { token: <LiveKit-JWT> } (iss = API-ключ LiveKit),
-        // и его сохранение затирало localStorage['token'] при звонке — дальше
-        // все запросы уходили с чужим Bearer'ом →401-спам и сброс авторизации.
+        // Поле token бывает не только у сессии: POST /calls/token отдаёт JWT LiveKit,
+        // POST /upload/support-attachment — метку вложения. Их сохранение затирало
+        // localStorage['token'] — дальше все запросы уходили с чужим Bearer'ом,
+        // продление тоже отказывало, и лаунчер выбрасывал из аккаунта.
+        // Сохраняем только наш сессионный JWT (в нём есть user_id).
         const url = response.config?.url || '';
-        if (!url.startsWith('/calls/token')) {
+        if (!url.startsWith('/calls/token') && isSessionJwt(issued)) {
             localStorage.setItem('token', issued);
         }
     }
@@ -107,6 +108,19 @@ api.interceptors.response.use((response) => {
     }
     return Promise.reject(error);
 });
+
+/** Сессионный JWT нашего сервера: три части, в payload — user_id (см. generateAuthToken на сервере). */
+export function isSessionJwt(token: string): boolean {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    try {
+        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const json = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)));
+        return typeof json?.user_id === 'number' && json.user_id > 0;
+    } catch {
+        return false;
+    }
+}
 
 // Запросы, на которые продлевать сессию бессмысленно (вход, выход и само продление)
 const NO_REFRESH = ['/auth/refresh', '/auth/login', '/auth/logout', '/auth/register', '/auth/confirm', '/auth/verify-email', '/auth/reset-password', '/auth/forgot-password'];

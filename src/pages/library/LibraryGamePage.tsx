@@ -42,6 +42,7 @@ import GameInstallButton from '../../components/GameInstallButton';
 import GameCommunitySection from '../../components/GameCommunitySection';
 import { showUninstallResult, uninstallFailed } from '../../utils/uninstallResult';
 import { removeGameFromLibrary } from '../../utils/libraryRemove';
+import { isF95Source, confirmF95Download } from '../../utils/f95Source';
 
 const formatDate = (v?: string | number | null) => {
   if (!v) return '—';
@@ -223,6 +224,8 @@ export default function LibraryGamePage() {
   // обновление раздачи: id установленной копии — новая версия попробует докачаться поверх неё
   const inPlaceRef = useRef<string | null>(null);
   const startDownload = async (source: DownloadSource, resolved = false, filename = '', prompted = false) => {
+    // F95zone: сначала объясняем, что войти в аккаунт и выбрать ссылку нужно на сайте
+    if (!prompted && !resolved && isF95Source(source) && !(await confirmF95Download(dlg))) return;
     // Выбор пути скачивания — при каждом действии, пока не отмечено
     // «Не показывать снова» (в веб-режиме настроек путей нет — пропускаем)
     if (!prompted) {

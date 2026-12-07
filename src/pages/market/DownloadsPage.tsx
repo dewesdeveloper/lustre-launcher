@@ -19,7 +19,7 @@ export default function DownloadsPage() {
   // и автоустановка после загрузки (context/InstallFlowContext)
   const flow = useInstallFlow();
   const [installed, setInstalled] = useState<InstalledGame[]>([]);
-  const [installStates, setInstallStates] = useState<Record<string, { phase: string; percent: number; silent?: boolean; bytes?: number; queued?: boolean }>>({});
+  const [installStates, setInstallStates] = useState<Record<string, { phase: string; percent: number; silent?: boolean; bytes?: number; queued?: boolean; scanStartedAt?: number }>>({});
 
   const refreshInstalled = useCallback(() => {
     electron?.installedGames?.().then((list: InstalledGame[]) => {
@@ -38,7 +38,7 @@ export default function DownloadsPage() {
       if (!Array.isArray(list) || list.length === 0) return;
       setInstallStates(prev => {
         const next = { ...prev };
-        for (const p of list) next[p.gameId] = { phase: p.phase, percent: p.percent, silent: p.silent, bytes: p.bytes };
+        for (const p of list) next[p.gameId] = { phase: p.phase, percent: p.percent, silent: p.silent, bytes: p.bytes, scanStartedAt: p.scanStartedAt };
         return next;
       });
     }).catch(() => {});
@@ -51,7 +51,7 @@ export default function DownloadsPage() {
         });
         return;
       }
-      setInstallStates(prev => ({ ...prev, [p.gameId]: { phase: p.phase, percent: p.percent, silent: p.silent, bytes: p.bytes, queued: p.queued } }));
+      setInstallStates(prev => ({ ...prev, [p.gameId]: { phase: p.phase, percent: p.percent, silent: p.silent, bytes: p.bytes, queued: p.queued, scanStartedAt: p.scanStartedAt } }));
       if (p.phase === 'done') refreshInstalled();
     });
     // отписка при уходе со страницы (раньше обработчики копились при каждом заходе)

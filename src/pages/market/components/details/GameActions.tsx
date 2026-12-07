@@ -18,6 +18,7 @@ import { rememberTorrentDownload } from '../../../../utils/torrentUpdate';
 import { useGameDownload } from '../../../../hooks/useGameDownload';
 import GameInstallButton from '../../../../components/GameInstallButton';
 import { addToWishlist, getWishlist, removeGameFromWishlist, WISHLIST_CHANGED } from '../../../../api/wishlist';
+import { isF95Source, confirmF95Download } from '../../../../utils/f95Source';
 
 interface GameActionsProps {
   game: Game;
@@ -113,6 +114,8 @@ const GameActions: React.FC<GameActionsProps> = ({
   // Если файлов несколько (несколько сборок Windows, apk, macOS…) —
   // показываем выбор, как для источников скачивания.
   const download = async (source: DownloadSource, resolved = false, filename = '', prompted = false) => {
+    // F95zone: сначала объясняем, что войти в аккаунт и выбрать ссылку нужно на сайте
+    if (!prompted && !resolved && isF95Source(source) && !(await confirmF95Download(dlg))) return;
     // Спрашиваем путь скачивания каждый раз, пока пользователь не нажал
     // «Не показывать снова» (в веб-режиме настроек путей нет — пропускаем).
     if (!prompted) {

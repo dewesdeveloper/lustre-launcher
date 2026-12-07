@@ -20,7 +20,7 @@ export function Section({ title, count, children }: { title: string; count: numb
 interface DownloadsSectionProps {
   downloads: Download[];
   installed: InstalledGame[];
-  installStates: Record<string, { phase: string; percent: number }>;
+  installStates: Record<string, { phase: string; percent: number; scanStartedAt?: number }>;
   installErrors: Record<string, string>;
   onPause: (id: string) => void;
   onResume: (id: string) => void;

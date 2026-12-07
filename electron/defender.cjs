@@ -84,10 +84,11 @@ async function describeDetections(detections, root) {
 
 /**
  * Проверить файл или папку.
- * Итог: { status: 'clean' | 'threat' | 'unavailable' | 'error', threats, files, engine }
+ * Итог: { status: 'clean' | 'threat' | 'unavailable' | 'error' | 'skipped', threats, files, engine }
+ * signal — AbortSignal: игрок пропустил проверку, сканер останавливается, итог 'skipped'.
  * files — найденные файлы (см. describeDetections), только при status 'threat'.
  */
-function scanPath(target) {
+function scanPath(target, { signal } = {}) {
   const mp = process.platform === 'win32' ? findMpCmdRun() : null
   if (!mp) return Promise.resolve({ status: 'unavailable', threats: [], engine: '' })
   const engine = `Windows Defender${mp.version ? ' ' + mp.version : ''}`
@@ -102,6 +103,9 @@ function scanPath(target) {
       return finish({ status: 'unavailable', threats: [] })
     }
     const timer = setTimeout(() => { try { child.kill() } catch {} ; finish({ status: 'error', threats: [] }) }, SCAN_TIMEOUT_MS)
+    const onAbort = () => { clearTimeout(timer); try { child.kill() } catch {} ; finish({ status: 'skipped', threats: [] }) }
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
     child.stdout.on('data', (d) => { out += d })
     child.stderr.on('data', (d) => { out += d })
     child.on('error', () => { clearTimeout(timer); finish({ status: 'unavailable', threats: [] }) })
@@ -126,13 +130,16 @@ function scanPath(target) {
 }
 
 /** SHA-256 файла (у папки — пусто: у раздачи из многих файлов единого хеша нет) */
-function sha256File(target) {
+function sha256File(target, { signal } = {}) {
   return new Promise((resolve) => {
     let stat
     try { stat = fs.statSync(target) } catch { return resolve('') }
-    if (!stat.isFile()) return resolve('')
+    if (!stat.isFile() || signal?.aborted) return resolve('')
     const hash = crypto.createHash('sha256')
-    fs.createReadStream(target)
+    const stream = fs.createReadStream(target)
+    // проверку пропустили — дочитывать архив в десятки гигабайт незачем
+    signal?.addEventListener('abort', () => { stream.destroy(); resolve('') }, { once: true })
+    stream
       .on('data', (chunk) => hash.update(chunk))
       .on('end', () => resolve(hash.digest('hex')))
       .on('error', () => resolve(''))

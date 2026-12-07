@@ -48,6 +48,16 @@ const bellVariants: Variants = { ring: { rotate: SWING, transition: { duration: 
 const useAdminBellCount = admin?.useBellCount ?? (() => 0);
 const AdminBellSection = admin?.BellSection;
 
+// Одно сообщение — одно уведомление, даже если событие пришло повторно (переподключение сокета)
+const notifiedMsgs = new Set<string>();
+function alreadyNotified(key: string): boolean {
+  if (key.endsWith('undefined')) return false;
+  if (notifiedMsgs.has(key)) return true;
+  notifiedMsgs.add(key);
+  if (notifiedMsgs.size > 500) notifiedMsgs.delete(notifiedMsgs.values().next().value as string);
+  return false;
+}
+
 const seenKey = (userId: number) => `lh_seen_comments_ts_${userId}`;
 const bonusSeenKey = (userId: number) => `lh_seen_bonus_${userId}`;
 /** Всплывашка «привяжите почту» — не чаще раза в день */
@@ -228,6 +238,7 @@ export const ChatBell = () => {
       if (data.type === 'chat.message') {
         const msg = data.message;
         if (msg?.sender_id === user.id) return;
+        if (alreadyNotified(`c${msg?.id}`)) return;
         refresh();
         if (open) loadAll();
 
@@ -256,6 +267,7 @@ export const ChatBell = () => {
         // Сообщение в группе — раньше системных уведомлений о них не было вовсе
         const msg = data.message;
         if (msg?.sender_id === user.id || document.hasFocus() || activeChatGroup() === data.group_id) return;
+        if (alreadyNotified(`g${msg?.id}`)) return;
         const who = data.sender?.display_name || data.sender?.username || 'Участник';
         const shown = nativeNotify({
           title: 'Сообщение в группе',

@@ -97,6 +97,41 @@ function crashReportText(info: QuickExitInfo): string {
   ].join('\n');
 }
 
+// Системные библиотеки Windows и среды выполнения: сбой «в них» почти всегда значит, что упала
+// сама игра (они лишь место, где ошибка была замечена), — советовать «обновить DLL» бессмысленно.
+const SYSTEM_MODULES = /^(kernelbase|ntdll|kernel32|user32|ucrtbase|msvcrt|msvcp\d+|vcruntime\d+(_\d+)?|clr|coreclr|clrjit|combase|win32u|gdi32|d3d\d+|dxgi)\.dll$/i;
+
+const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '').toLowerCase();
+
+/** Совет по отчёту о сбое: где упало и что попробовать */
+export function crashAdvice(c: Pick<CrashInfo, 'module' | 'modulePath' | 'appPath' | 'code'>, sameModule: boolean): string {
+  const code = c.code.toLowerCase();
+  if (code === '0xe0434352') {
+    return 'Ошибка внутри самой игры на .NET (системная библиотека в отчёте ни при чём). Чаще всего не хватает ' +
+      'компонентов или игре не дают записать файлы. Установите .NET Framework 4.8, XNA Framework 4.0 (для старых игр) ' +
+      'и Visual C++ Redistributable, проверьте карантин антивируса и «Контролируемый доступ к папкам» в Защитнике Windows ' +
+      '(он не даёт создать сохранения в «Документах»). Точный текст ошибки — в «Просмотре событий» Windows, запись «.NET Runtime».';
+  }
+  if (sameModule) {
+    return 'Сбой произошёл в самом файле игры, а не в сторонней программе или библиотеке. Чаще всего так бывает из-за ' +
+      'повреждённых или разных по версии файлов игры: проверьте файлы (если в раздаче есть проверка MD5/SFV) или переустановите игру.';
+  }
+  const path = (c.modulePath || '').toLowerCase();
+  const system = SYSTEM_MODULES.test(c.module) || /\\windows\\(system32|syswow64)\\/.test(path) || /\\microsoft\.net\\/.test(path);
+  if (system) {
+    return `${c.module} — системная библиотека Windows, сама она обычно исправна: упала игра, а Windows лишь записала, где это заметила. ` +
+      'Чаще всего причина — повреждённые или удалённые антивирусом файлы игры (проверьте карантин, добавьте папку игры ' +
+      'в исключения и переустановите её), не установленные Visual C++ Redistributable и DirectX из папки игры (_CommonRedist, Redist) ' +
+      'или разгон процессора, памяти и видеокарты. Обновлять драйверы и искать «плохую DLL» в этом случае обычно не нужно.';
+  }
+  if (c.appPath && path.startsWith(dirOf(c.appPath))) {
+    return `${c.module} лежит в папке игры — это часть игры, мода или файлов взлома. Проверьте файлы (если в раздаче есть ` +
+      'проверка MD5/SFV) или переустановите игру; если ставили моды или фиксы — попробуйте без них.';
+  }
+  return `Сбой произошёл в ${c.module} — это сторонняя библиотека (мод, оверлей, драйвер или программа, встраивающаяся в игры). ` +
+    'Попробуйте без неё: закройте оверлеи (Discord, MSI Afterburner/RivaTuner, GeForce Experience, Overwolf) или обновите программу, которой она принадлежит.';
+}
+
 /** Игра аварийно завершилась: Windows записала отчёт о сбое — показываем его и даём скопировать */
 async function showCrash(info: QuickExitInfo, dlg: Dialogs): Promise<void> {
   const c = info.crash!;
@@ -109,10 +144,7 @@ async function showCrash(info: QuickExitInfo, dlg: Dialogs): Promise<void> {
       ...(sameModule ? [] : [`• Файл игры: ${c.app}${c.appVersion ? ` (версия ${c.appVersion})` : ''}`]),
     ].join('\n'),
   ];
-  parts.push(sameModule
-    ? 'Сбой произошёл в самом файле игры, а не в сторонней программе или библиотеке. Чаще всего так бывает из-за ' +
-      'повреждённых или разных по версии файлов игры: проверьте файлы (если в раздаче есть проверка MD5/SFV) или переустановите игру.'
-    : `Сбой произошёл в ${c.module}. Если это DLL мода, оверлея или драйвера — попробуйте без неё или обновите её.`);
+  parts.push(crashAdvice(c, sameModule));
   parts.push('Если не получается — нажмите «Скопировать отчёт» и отправьте его в поддержку.');
   const copy = await dlg.confirm({
     title: 'Игра аварийно завершилась',

@@ -155,7 +155,7 @@ export const TicketChat = ({
                 <IconHeadset size={22} />
               </span>
               <div className="flex-1 min-w-0">
-                <h1 className="tl-head text-[13px] font-bold uppercase tracking-[0.1em] text-white truncate">{ticket.subject}</h1>
+                <h1 className="tl-head text-[13px] font-bold uppercase tracking-[0.1em] text-white break-words [overflow-wrap:anywhere]">{ticket.subject}</h1>
                 <p className="tl-term text-[15px] text-[var(--muted)] mt-0.5">
                   <UserLink username={ticket.author?.username} displayName={ticket.author?.profile?.display_name} avatarUrl={ticket.author?.profile?.avatar_url} className="text-pearl/85 hover:text-white">
                     {ticket.author?.profile?.display_name || ticket.author?.username}
@@ -174,7 +174,7 @@ export const TicketChat = ({
                 <IconHeadset size={22} />
               </span>
               <div className="flex-1 min-w-0">
-                <h1 className="tl-head text-[13px] font-bold uppercase tracking-[0.1em] text-white truncate">{ticket.subject}</h1>
+                <h1 className="tl-head text-[13px] font-bold uppercase tracking-[0.1em] text-white break-words [overflow-wrap:anywhere]">{ticket.subject}</h1>
                 <p className="tl-term text-[15px] text-[var(--muted)] mt-0.5">Личный диалог с поддержкой Lustre</p>
               </div>
               <span className={`${(ticketStatusStyles[ticket.status] || ticketStatusStyles.open).chip} shrink-0`}>

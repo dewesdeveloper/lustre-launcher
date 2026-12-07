@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Loader2, Pause, Play, Trash2, PackageOpen, CheckCircle2, AlertTriangle, Users } from 'lucide-react';
 import type { Download } from '../../types';
 import { formatBytes, formatSpeed, formatETA } from '../../constants';
@@ -10,7 +11,7 @@ interface DownloadCardProps {
   onRemove: (id: string) => void;
   onOpenGame?: (gameId: number) => void;
   onInstall?: (id: string) => void;
-  installState?: { phase: string; percent: number; silent?: boolean; bytes?: number; queued?: boolean };
+  installState?: { phase: string; percent: number; silent?: boolean; bytes?: number; queued?: boolean; scanStartedAt?: number };
   installError?: string;
   /** игра из этой загрузки уже в реестре установленных (загрузку лаунчер оставил: бонусы/DLC, выбор кряка, мастер) */
   installedGame?: { id: string; installPath: string; exePath: string | null };
@@ -23,6 +24,47 @@ const STATUS: Record<string, { label: string; chip: string }> = {
   completed: { label: 'Скачано', chip: 'ok' },
   error: { label: 'Ошибка', chip: 'nsfw' },
 };
+
+/** «12:05» / «1:02:05» — сколько уже идёт проверка */
+function formatElapsed(ms: number): string {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+  const mm = h ? String(m).padStart(2, '0') : String(m);
+  return `${h ? h + ':' : ''}${mm}:${String(sec).padStart(2, '0')}`;
+}
+
+/** Проверка Защитником: сколько уже идёт и кнопка «Пропустить проверку» (большой архив проверяется десятки минут) */
+function ScanStatus({ id, startedAt }: { id: string; startedAt?: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [skipping, setSkipping] = useState(false);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const elapsed = startedAt ? now - startedAt : 0;
+  const skip = async () => {
+    setSkipping(true);
+    const ok = await (window as any).electron?.skipDefenderScan?.(id).catch(() => false);
+    if (!ok) setSkipping(false);
+  };
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span className="tl-term text-[14px] text-white/80">
+        {startedAt ? `Идёт ${formatElapsed(elapsed)}` : 'Идёт проверка'}
+        {elapsed > 5 * 60_000 && ' — большие архивы Защитник проверяет долго'}
+      </span>
+      <button
+        type="button"
+        onClick={skip}
+        disabled={skipping}
+        title="Установка продолжится без проверки. Угрозы в раздаче не будут найдены, и итог не попадёт в карточку игры"
+        className="tl-btn ghost !py-1 disabled:opacity-50"
+      >
+        {skipping ? 'Пропускаем…' : 'Пропустить проверку'}
+      </button>
+    </div>
+  );
+}
 
 const DownloadCard = ({ dl, onPause, onResume, onRemove, onOpenGame, onInstall, installState, installError, installedGame, onPlay }: DownloadCardProps) => {
   const pct = Math.max(0, Math.min(dl.progress * 100, 100));
@@ -161,6 +203,9 @@ const DownloadCard = ({ dl, onPause, onResume, onRemove, onOpenGame, onInstall, 
               <span className="ml-auto tl-head text-[10px] text-white">{installState!.silent ? '~' : ''}{eta.percent}%</span>
             )}
           </div>
+          {installState!.phase === 'scan' && !installState!.queued && (
+            <ScanStatus id={dl.id} startedAt={installState!.scanStartedAt} />
+          )}
           {installState!.phase === 'install' && !installState!.queued && (
             <p className="mt-1 tl-term text-[14px] text-white/80">
               {eta.seconds !== null

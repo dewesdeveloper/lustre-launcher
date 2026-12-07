@@ -1,0 +1,116 @@
+/* ============================================================
+   Новогоднее оформление (holiday) — снег, гирлянда, шапка, иней.
+   Включение: атрибуты на <html> из src/utils/holiday.ts.
+   Нагрузка: только transform/opacity (композитор), без JS-анимаций;
+   снег гаснет на «Минимуме», в упрощённом режиме, при
+   prefers-reduced-motion и встаёт на паузу, пока окно не в фокусе.
+   ============================================================ */
+
+/* ---------- ледяная палитра (перекрывает цвета темы на время праздников) ----------
+   !important нужен, чтобы перебить inline-переменные applyLauncherTheme. */
+html[data-holiday-palette="ice"] {
+  --color-accent: #5ee1ff !important;
+  --color-violet: #8fa8ff !important;
+  --color-cyan: #c9f4ff !important;
+  --color-main-bg: #03060b !important;
+  --accent-rgb: 94 225 255 !important;
+  --violet-rgb: 143 168 255 !important;
+  --cyan-rgb: 201 244 255 !important;
+  --shadow-neon: 0 0 20px #5ee1ff4d !important;
+  --shadow-neon-strong: 0 0 30px #5ee1ff99 !important;
+  --bg: #03060a;
+  --bg2: #060b12;
+  --panel: #0a0f17;
+  --panel2: #0c121c;
+  --text: #eaf6ff;
+  --muted: #a6bfcf;
+  --muted-2: #8aa1b1;
+}
+
+/* ---------- иней на уголках панелей ---------- */
+html[data-holiday] .tl-panel::before,
+html[data-holiday] .tl-panel::after {
+  border-color: #dff6ff;
+  filter: drop-shadow(0 0 3px rgb(190 235 255 / .75));
+}
+
+/* ---------- снег ---------- */
+.hl-snow-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.hl-snow { position: absolute; inset: 0; }
+.hl-snow i {
+  position: absolute; top: -12px; width: 3px; height: 3px;
+  background: #f2fbff; box-shadow: 0 0 4px rgb(200 240 255 / .8);
+  opacity: 0; will-change: transform, opacity;
+  animation: hl-fall var(--dur, 16s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+/* мелкие и крупные пиксельные снежинки (крестик из пяти пикселей) */
+.hl-snow i:nth-child(2n) { width: 2px; height: 2px; }
+.hl-snow i:nth-child(5n) {
+  width: 2px; height: 2px; box-shadow:
+    2px 0 #f2fbff, -2px 0 #f2fbff, 0 2px #f2fbff, 0 -2px #f2fbff, 0 0 6px rgb(200 240 255 / .9);
+}
+/* каждая седьмая — в цвет акцента: неоновый снег в стиле лаунчера */
+.hl-snow i:nth-child(7n) { background: var(--pink); box-shadow: 0 0 6px var(--pink); }
+@keyframes hl-fall {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  8%   { opacity: var(--o, .8); }
+  25%  { transform: translate3d(var(--sway), 25vh, 0); }
+  50%  { transform: translate3d(0, 52vh, 0); }
+  75%  { transform: translate3d(var(--sway), 78vh, 0); }
+  92%  { opacity: var(--o, .8); }
+  100% { transform: translate3d(0, 104vh, 0); opacity: 0; }
+}
+.hl-snow i:nth-child(n+25) { display: none; }
+[data-fx-level="max"] .hl-snow i:nth-child(n+25) { display: block; }
+
+/* сугроб: статичный пиксельный край снега внизу окна, под контентом не мешает */
+.hl-drift {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 14px; opacity: .55;
+  background:
+    linear-gradient(to top, rgb(230 247 255 / .22), transparent),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='8' shape-rendering='crispEdges'%3E%3Cpath fill='%23e6f7ff' fill-opacity='.35' d='M0 5h6V4h6V3h8v1h6v1h4V4h10V3h4v1h4v4H0z'/%3E%3C/svg%3E") repeat-x bottom / 96px 16px;
+  image-rendering: pixelated;
+}
+
+/* гасим снег: «Минимум», упрощённый режим, системное «меньше движения», снег выключен */
+[data-fx-level="min"] .hl-snow,
+.simple-mode .hl-snow,
+html[data-holiday-snow="off"] .hl-snow { display: none; }
+@media (prefers-reduced-motion: reduce) { .hl-snow { display: none; } }
+/* окно не в фокусе — снег замирает, GPU отдаём игре */
+.fx-paused .hl-snow i,
+.fx-paused .hl-garland span { animation-play-state: paused; }
+
+/* ---------- гирлянда с сосульками под шапкой ---------- */
+.hl-garland {
+  position: absolute; left: 0; right: 0; bottom: -25px; height: 24px; z-index: 5;
+  pointer-events: none; image-rendering: pixelated;
+  background: url('./assets/holiday/garland.svg') repeat-x 0 0 / 144px 24px;
+}
+.hl-garland span {
+  position: absolute; inset: 0; image-rendering: pixelated;
+  background-repeat: repeat-x; background-position: 0 0; background-size: 144px 24px;
+  filter: drop-shadow(0 0 3px currentColor);
+  animation: hl-twinkle 2.4s steps(1, end) infinite;
+}
+.hl-garland .g0 { background-image: url('./assets/holiday/garland-glow-0.svg'); color: #ff2d8f; }
+.hl-garland .g1 { background-image: url('./assets/holiday/garland-glow-1.svg'); color: #4fe3ff; animation-delay: -.8s; }
+.hl-garland .g2 { background-image: url('./assets/holiday/garland-glow-2.svg'); color: #ffd34d; animation-delay: -1.6s; }
+/* «бегущие огни»: в каждый момент ярко горит один цвет из трёх */
+@keyframes hl-twinkle {
+  0%   { opacity: 1; }
+  33%  { opacity: .35; }
+  66%  { opacity: .35; }
+}
+/* без анимации гирлянда просто горит */
+[data-fx-level="min"] .hl-garland span,
+.simple-mode .hl-garland span { animation: none; opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .hl-garland span { animation: none; opacity: .8; } }
+
+/* ---------- пиксельная шапка Санты на верхушке «S» логотипа (LogoMenu.tsx) ---------- */
+.hl-hat {
+  position: absolute; top: 1px; left: 12px; width: 16px; height: auto;
+  transform: rotate(14deg); image-rendering: pixelated; pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / .6));
+}

@@ -63,7 +63,7 @@ export const TicketsList = ({ tickets, loading, query, onQueryChange, onOpen }: 
                 <IconMessages size={16} />
               </span>
               <div className="vt">
-                <b className="truncate">{ticket.subject}</b>
+                <b className="truncate" title={ticket.subject}>{ticket.subject}</b>
                 <div className="vd truncate">{last?.content || 'Нет сообщений'}</div>
               </div>
               {hasStaffReply && (

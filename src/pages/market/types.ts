@@ -49,6 +49,8 @@ export interface GameSource {
   origin_version?: string;
   /** когда эта версия раздачи появилась в каталоге */
   released_at?: string | null;
+  /** обход защиты через гипервизор (HV): для запуска нужно отключать защиту Windows */
+  hypervisor?: boolean;
 }
 
 /** Дополнительный файл источника (русификатор, патч, DLC) */
@@ -159,6 +161,8 @@ export interface InstallProgress {
   bytes?: number;
   /** ждёт в очереди: установки идут по одной (распаковщики репаков занимают гигабайты памяти) */
   queued?: boolean;
+  /** когда началась проверка Защитником (мс; 0 — проверка закончилась) */
+  scanStartedAt?: number;
 }
 
 export type SortKey = 'relevance' | 'title-asc' | 'title-desc' | 'date-new' | 'date-old' | 'added-new' | 'added-old';

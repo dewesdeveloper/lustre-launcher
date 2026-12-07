@@ -29,6 +29,7 @@ import LauncherBackdrop from './components/LauncherBackdrop';
 import ScrollTopButton from './components/ScrollTopButton';
 import { useSearchHotkey } from './utils/searchHotkey';
 import ThemeDecor from './components/ThemeDecor';
+import { HolidaySnow } from './components/HolidayDecor';
 import { applyLauncherBackground } from './components/launcherBackground';
 import { reportDownload } from './api/downloadStats';
 import { localClock } from './utils/localClock';
@@ -504,6 +505,8 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
         <ScrollTopButton target={mainRef} />
       </div>
       {isElectron && <BottomBar />}
+      {/* holiday: снег поверх окна (только в праздники) */}
+      <HolidaySnow drift={false} />
       <CallOverlay />
       <GroupCallOverlay />
     </div>

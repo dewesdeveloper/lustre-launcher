@@ -212,26 +212,39 @@ export function connectChat() {
   api.get('/chat/ws-ticket')
     .then(({ data }) => {
       connecting = false;
-      ws = new WebSocket(`${WS_BASE}?ticket=${data.ticket}`);
+      // пока ждали билет, соединение закрыли (выход, закрытие окна) или уже открыли другое
+      if (stopped || ws) return;
+      // Обработчики привязаны к своему сокету: старый сокет, закрывшийся позже нового,
+      // раньше обнулял ссылку на новый — лаунчер открывал ещё один, и каждое сообщение
+      // приходило по 2–3 раза (двойные и тройные уведомления).
+      const sock = new WebSocket(`${WS_BASE}?ticket=${data.ticket}`);
+      ws = sock;
+      let ping: ReturnType<typeof setInterval> | null = null;
 
-      ws.onopen = () => {
+      sock.onopen = () => {
+        if (ws !== sock) { sock.close(); return; }
         openedAt = Date.now();
         const pending = outbox.filter((m) => Date.now() - m.at < OUTBOX_TTL);
         outbox = [];
-        pending.forEach((m) => ws?.send(JSON.stringify(m.payload)));
+        pending.forEach((m) => sock.send(JSON.stringify(m.payload)));
         // внутреннее событие: модули (голосовые каналы) переподписываются после реконнекта
         emit({ type: '__open' });
-        keepalive = setInterval(() => {
-          if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
+        if (keepalive) clearInterval(keepalive);
+        ping = setInterval(() => {
+          if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'ping' }));
         }, 25000);
+        keepalive = ping;
       };
 
-      ws.onmessage = (e) => {
+      sock.onmessage = (e) => {
+        if (ws !== sock) return; // сообщение от заменённого сокета — его уже доставил текущий
         try { emit(JSON.parse(e.data)); } catch { /* ignore */ }
       };
 
-      ws.onclose = () => {
-        if (keepalive) clearInterval(keepalive);
+      sock.onclose = () => {
+        if (ping) clearInterval(ping);
+        if (ws !== sock) return; // закрылся старый сокет — текущее соединение не трогаем
+        if (keepalive === ping) keepalive = null;
         ws = null;
         // внутреннее событие: звонок показывает «нет связи с сервером»
         emit({ type: '__close' });
@@ -241,7 +254,7 @@ export function connectChat() {
         scheduleReconnect();
       };
 
-      ws.onerror = () => ws?.close();
+      sock.onerror = () => sock.close();
     })
     .catch(() => {
       connecting = false;
@@ -253,9 +266,12 @@ export function disconnectChat() {
   stopped = true;
   reconnectAttempt = 0;
   if (keepalive) clearInterval(keepalive);
+  keepalive = null;
   if (reconnectTimer) clearTimeout(reconnectTimer);
-  ws?.close();
-  ws = null;
+  const old = ws;
+  ws = null; // до close(): onclose старого сокета увидит, что он уже не текущий
+  old?.close();
+  openedAt = 0;
 }
 
 /** queue: не терять сигнал при обрыве — отправить после переподключения (до 30 с) */

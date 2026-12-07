@@ -22,6 +22,14 @@ export type SearchableGame = {
   languages?: { name?: string }[];
 };
 
+/**
+ * Значение словаря только по его собственному ключу. Обычный obj[w] для слов вроде «constructor»
+ * или «tostring» из названий и описаний игр отдаёт функцию из Object.prototype — поиск падал
+ * (w.startsWith is not a function) и каталог показывал чёрный экран.
+ */
+const own = <T,>(dict: Record<string, T>, key: string): T | undefined =>
+  Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined;
+
 /** Как игроки называют игры — запрос заменяется на официальное название (ищем оба варианта) */
 const ALIASES: Record<string, string> = {
   ведьмак: 'witcher', киберпанк: 'cyberpunk', майнкрафт: 'minecraft', майн: 'minecraft',
@@ -58,7 +66,7 @@ export function normalize(s: string): string {
     .trim();
 }
 
-const words = (s: string) => normalize(s).split(' ').filter(Boolean).map((w) => ROMAN[w] || w);
+const words = (s: string) => normalize(s).split(' ').filter(Boolean).map((w) => own(ROMAN, w) || w);
 
 // ---------- раскладка и транслитерация ----------
 
@@ -79,7 +87,7 @@ const TRANSLIT: Record<string, string> = {
 };
 /** Кириллица латиницей: «сталкер» → «stalker», «майнкрафт» → «maynkraft» */
 export function translit(s: string): string {
-  return [...normalize(s)].map((ch) => TRANSLIT[ch] ?? ch).join('');
+  return [...normalize(s)].map((ch) => own(TRANSLIT, ch) ?? ch).join('');
 }
 
 // ---------- сравнение слов ----------
@@ -226,7 +234,7 @@ export function compileQuery(raw: string): CompiledQuery {
   // цифра слитно с буквами: witcher3 → witcher 3, 2033metro → 2033 metro
   const splitDigits = (s: string) => s.replace(/(\p{L})(\d)/gu, '$1 $2').replace(/(\d)(\p{L})/gu, '$1 $2');
   // жаргон и сокращения → официальное название: «колда мв2» → «call of duty мв2»
-  const expand = (s: string) => words(s).map((w) => ALIASES[w] ?? w).join(' ');
+  const expand = (s: string) => words(s).map((w) => own(ALIASES, w) ?? w).join(' ');
   const base = [raw, swapLayout(raw)];
   add(raw, 1);
   add(swapLayout(raw), 0.8);

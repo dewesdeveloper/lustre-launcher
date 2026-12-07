@@ -1,5 +1,6 @@
 const { app, shell } = require('electron')
 const { spawn, execFile } = require('node:child_process')
+const muteInstaller = require('./muteInstaller.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
@@ -635,7 +636,8 @@ function installerWatchScript(cmd, cwd, resultFile) {
     '  $i.UseShellExecute = $true',
     '  $p = [System.Diagnostics.Process]::Start($i)',
     // установщик запущен (значит, окно прав администратора уже подтвердили): лаунчер сообщает это телефону
-    "  Put 'STARTED'",
+    // PID — чтобы лаунчер заглушил музыку установщика (muteInstaller.cjs)
+    "  Put ('STARTED:' + $p.Id)",
     '} catch {',
     '  $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }',
     "  Put ('FAIL:' + $e.NativeErrorCode + ':' + $e.Message); exit 1",
@@ -691,10 +693,16 @@ function runInstallerSilently(file, type, dir, onStarted) {
         "catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; Write-Output ('FAIL:' + $e.NativeErrorCode + ':' + $e.Message); exit 1 }",
       ].join('\n')
     : `& powershell.exe ${scriptArgs}; Write-Output "DONE"`
-  // ждём файл результата: скрипт пишет в него STARTED сразу после запуска установщика
-  const startedTimer = onStarted ? setInterval(() => {
-    if (fs.existsSync(resultFile)) { clearInterval(startedTimer); try { onStarted() } catch { /* не критично */ } }
-  }, 1000) : null
+  // ждём файл результата: скрипт пишет в него STARTED:<pid> сразу после запуска установщика
+  const startedTimer = setInterval(() => {
+    if (!fs.existsSync(resultFile)) return
+    clearInterval(startedTimer)
+    let pid = 0
+    try { pid = Number(/STARTED:(\d+)/.exec(fs.readFileSync(resultFile, 'utf8'))?.[1]) || 0 } catch { /* уже перезаписан итогом */ }
+    // музыка репака (FitGirl, DODI…) во время установки — глушим только сам установщик
+    if (pid) { try { muteInstaller.muteInstallerAudio({ pid, installerPath: file, targetDir: dir }) } catch { /* не критично */ } }
+    if (onStarted) { try { onStarted() } catch { /* не критично */ } }
+  }, 1000)
   return new Promise((resolve) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n' + ps], {
       windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
@@ -705,9 +713,9 @@ function runInstallerSilently(file, type, dir, onStarted) {
       fs.promises.rm(scriptFile, { force: true }).catch(() => {})
       fs.promises.rm(resultFile, { force: true }).catch(() => {})
     }
-    child.on('error', (e) => { if (startedTimer) clearInterval(startedTimer); cleanup(); resolve({ error: e.message }) })
+    child.on('error', (e) => { clearInterval(startedTimer); cleanup(); resolve({ error: e.message }) })
     child.on('exit', () => {
-      if (startedTimer) clearInterval(startedTimer)
+      clearInterval(startedTimer)
       let res = out
       try { res = fs.readFileSync(resultFile, 'utf8').replace(/^﻿/, '') + '\n' + out } catch { /* скрипт не запустился */ }
       cleanup()

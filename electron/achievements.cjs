@@ -353,33 +353,119 @@ function read(appId, gameDir, files) {
 
 /**
  * Следить за достижениями во время игры. onNew([{name, unlocked_at}]) — открыты новые.
- * Файлы ищутся заново раз в минуту: эмулятор создаёт файл при первом достижении.
- * Возвращает функцию остановки.
+ * Возвращает функцию остановки; при остановке (игра закрылась) файлы читаются в последний раз —
+ * эмулятор часто дописывает файл прямо перед выходом.
+ *
+ * opts.since (мс) — когда началась игра: достижения из первого снимка с временем открытия не
+ *   раньше этого (игру заметили с опозданием — запуск в обход лаунчера) тоже считаются новыми.
+ * opts.pollMs — период опроса (для тестов).
+ *
+ * Чего избегаем (всё это теряло уведомления):
+ *  - файл создаётся эмулятором при первом достижении — список файлов обновляется часто, а не раз в минуту;
+ *  - эмулятор пишет файл частями или время изменения не меняется — файлы перечитываются и без смены
+ *    времени/размера, а чтение, давшее меньше достижений, чем раньше, считается недописанным.
  */
-function watch(appId, gameDir, onNew) {
+function watch(appId, gameDir, onNew, opts = {}) {
+  const pollMs = Math.max(50, Number(opts.pollMs) || POLL_MS)
+  const since = Number(opts.since) || 0
+  const tickEvery = (ms) => Math.max(1, Math.round(ms / pollMs))
   let files = findFiles(appId, gameDir)
-  const known = new Set(read(appId, gameDir, files).unlocked.map((u) => u.name))
-  let mtimes = new Map(files.map((f) => [f.file, mtimeOf(f.file)]))
+  const first = read(appId, gameDir, files).unlocked
+  const known = new Set()
+  const early = []
+  for (const u of first) {
+    // время эмулятора — секунды; запас 5 с на расхождение часов и округление
+    if (since && u.unlocked_at && u.unlocked_at * 1000 >= since - 5000) early.push(u)
+    else known.add(u.name)
+  }
+  const sig = new Map(files.map((f) => [f.file, sigOf(f.file)]))
+  const counts = new Map() // файл → сколько открытых в нём при прошлом чтении
   let ticks = 0
-  const timer = setInterval(() => {
-    ticks++
-    if (ticks % Math.round(60000 / POLL_MS) === 0) files = findFiles(appId, gameDir)
-    let changed = false
-    for (const f of files) {
-      const m = mtimeOf(f.file)
-      if (m !== mtimes.get(f.file)) { changed = true; mtimes.set(f.file, m) }
-    }
-    if (!changed) return
-    const fresh = read(appId, gameDir, files).unlocked.filter((u) => !known.has(u.name))
-    if (fresh.length === 0) return
+  let stopped = false
+
+  const emit = (list) => {
+    const fresh = list.filter((u) => u.name && !known.has(u.name))
+    if (!fresh.length) return
     for (const u of fresh) known.add(u.name)
     try { onNew(fresh) } catch (err) { console.warn('[Achievements]', err?.message || err) }
-  }, POLL_MS)
-  return () => { clearInterval(timer); mtimes = new Map() }
+  }
+
+  const check = (force) => {
+    ticks++
+    // новый файл (эмулятор создал его при первом достижении): известные места — каждые ~8 с,
+    // полный обход папки игры — каждые ~20 с
+    if (force || ticks % tickEvery(8000) === 0) {
+      const fresh = force || ticks % tickEvery(20000) === 0 ? findFiles(appId, gameDir) : findFiles(appId, '')
+      const have = new Set(files.map((f) => f.file))
+      if (fresh.some((f) => !have.has(f.file))) files = mergeFiles(files, fresh)
+    }
+    let changed = force || ticks % tickEvery(12000) === 0
+    for (const f of files) {
+      const m = sigOf(f.file)
+      if (m !== sig.get(f.file)) { changed = true; sig.set(f.file, m) }
+    }
+    if (!changed) return
+    const all = new Map()
+    for (const f of files) {
+      const m = parseFile(f)
+      if (!m) { sig.delete(f.file); continue } // не прочитался (занят эмулятором) — перечитаем
+      const prev = counts.get(f.file) || 0
+      if (m.size < prev) sig.delete(f.file) // меньше, чем было — файл недописан, перечитаем на следующем опросе
+      else counts.set(f.file, m.size)
+      for (const [name, at] of m) if (name && !all.has(name)) all.set(name, at)
+    }
+    emit([...all].map(([name, unlocked_at]) => ({ name, unlocked_at })))
+  }
+
+  if (early.length) setTimeout(() => { if (!stopped) emit(early) }, 0)
+  const timer = setInterval(() => { try { check(false) } catch (err) { console.warn('[Achievements]', err?.message || err) } }, pollMs)
+  return () => {
+    if (stopped) return
+    stopped = true
+    clearInterval(timer)
+    emit(early)
+    try { check(true) } catch (err) { console.warn('[Achievements]', err?.message || err) }
+  }
 }
 
-function mtimeOf(f) {
-  try { return fs.statSync(f).mtimeMs } catch { return 0 }
+function mergeFiles(a, b) {
+  const seen = new Set(a.map((f) => path.normalize(f.file).toLowerCase()))
+  return [...a, ...b.filter((f) => !seen.has(path.normalize(f.file).toLowerCase()))]
 }
 
-module.exports = { findFiles, read, watch, PARSERS, hexLE32 }
+/** Подпись файла: время изменения и размер */
+function sigOf(f) {
+  try { const st = fs.statSync(f); return `${st.mtimeMs}:${st.size}` } catch { return '' }
+}
+
+/**
+ * appid игры Steam по файлам эмулятора в папке игры — для игр, чей appid лаунчер ещё не знает
+ * (страницу игры в каталоге не открывали): steam_appid.txt (Goldberg, CODEX и др.),
+ * steam_settings/steam_appid.txt, AppId= в steam_emu.ini / codex.ini / rune.ini / cream_api.ini,
+ * RealAppId= в OnlineFix.ini. 0 — не нашли.
+ */
+function appIdFromGameDir(gameDir) {
+  if (!gameDir) return 0
+  let markers = []
+  try { markers = require('./crackCheck.cjs').scan(gameDir).markers } catch { return 0 }
+  const candidates = []
+  for (const m of markers) {
+    const base = path.basename(m).toLowerCase()
+    if (base === 'steam_settings') candidates.push(path.join(m, 'steam_appid.txt'))
+    else candidates.push(m)
+  }
+  for (const file of candidates) {
+    const base = path.basename(file).toLowerCase()
+    let text = ''
+    try { if (fs.statSync(file).size > 256 * 1024) continue; text = fs.readFileSync(file, 'utf8') } catch { continue }
+    let m = null
+    if (base === 'steam_appid.txt') m = /^\s*(\d{1,10})\b/.exec(text.replace(/^﻿/, ''))
+    else if (/^onlinefix(64)?\.ini$/.test(base)) m = /^\s*RealAppId\s*=\s*(\d+)/im.exec(text)
+    else if (/\.ini$/.test(base)) m = /^\s*app_?id\s*=\s*(\d+)/im.exec(text)
+    const id = m ? Number(m[1]) : 0
+    if (id > 0 && id !== 480) return id // 480 — Spacewar, заглушка кряков
+  }
+  return 0
+}
+
+module.exports = { findFiles, read, watch, appIdFromGameDir, PARSERS, hexLE32 }

@@ -12,6 +12,7 @@ import {
 import { useOpenPath } from '../useOpenPath';
 import ThemeCard from './ThemeCard';
 import SettingsToggle from './SettingsToggle';
+import HolidaySettings from './HolidaySettings'; // holiday
 import {
   FX_LEVEL_OPTIONS, getFxLevel, setFxLevel, getUiSounds, setUiSounds,
   getUiVolume, setUiVolume, playUi, celebrate, type FxLevel,
@@ -134,6 +135,8 @@ export default function InterfaceTab() {
           Проверить салют
         </button>
       </div>
+
+      <HolidaySettings simple={fxSimple} />
 
       <div className="tl-panel p-[22px]">
         <h3 className="tl-head text-[11px] font-bold text-white mb-1" style={{ textShadow: 'var(--glow-sm)' }}>
