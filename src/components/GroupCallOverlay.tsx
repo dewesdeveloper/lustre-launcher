@@ -1,3 +1,4 @@
+import { startPolling } from '../utils/poll';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -108,8 +109,7 @@ export default function GroupCallOverlay() {
 
   useEffect(() => {
     if (st.status !== 'active' || !st.startedAt) return;
-    const t = setInterval(() => setElapsed(Math.floor((Date.now() - st.startedAt!) / 1000)), 1000);
-    return () => clearInterval(t);
+    return startPolling(() => setElapsed(Math.floor((Date.now() - st.startedAt!) / 1000)), 1000, { focusDuringGame: true });
   }, [st.status, st.startedAt]);
 
   // --- Качество соединения участников (полоски сигнала, как в Discord) ---

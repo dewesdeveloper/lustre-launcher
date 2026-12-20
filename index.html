@@ -5,21 +5,19 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- Обложки игр: внешние CDN — открываем соединение заранее,
          экономим DNS+TCP+TLS на первых картинках каталога -->
     <link rel="preconnect" href="https://shared.akamai.steamstatic.com" crossorigin />
     <link rel="preconnect" href="https://shared.fastly.steamstatic.com" crossorigin />
     <link rel="preconnect" href="https://img.itch.zone" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Tiny5&family=VT323&display=swap"
-      rel="stylesheet"
-    />
     <title>Lustre — игровой лаунчер: каталог бесплатных игр, чат и звонки</title>
     <meta name="description" content="Lustre — бесплатный игровой лаунчер для Windows и веб-версия: каталог игр, библиотека, сообщества, чат, голосовые звонки и кастомизация профиля. Скачайте и начните играть." />
     <meta name="robots" content="index, follow" />
     <meta name="theme-color" content="#060309" />
+    <!-- Окна оверлея и уведомлений прозрачные: тёмный фон страницы не должен попасть
+         даже в первый кадр, иначе при показе уведомления мелькает чёрный прямоугольник -->
+    <script>if (/^#\/overlay/.test(location.hash)) document.documentElement.setAttribute('data-transparent', '');</script>
+    <style>html[data-transparent], html[data-transparent] body { background: transparent !important; }</style>
     <link rel="canonical" href="https://lustrehub.pro/about" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />

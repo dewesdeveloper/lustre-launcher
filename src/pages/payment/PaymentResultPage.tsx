@@ -1,8 +1,9 @@
+import { PaymentRetry } from '../../components/PaymentRetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { celebrate } from '../../utils/uiFx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
-import { formatOrderAmount, getPayment, openPaymentUrl, orderTitle, type PaymentOrderView } from '../../api/payments';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
+import { formatOrderAmount, getPayment, orderTitle, type PaymentOrderView } from '../../api/payments';
 
 const STATUS_TEXT: Record<string, string> = {
   pending: 'Ожидаем подтверждение оплаты…',
@@ -18,9 +19,14 @@ const STATUS_TEXT: Record<string, string> = {
  */
 export default function PaymentResultPage() {
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+
   const orderId = searchParams.get('order') || '';
 
+  return <PaymentResult key={orderId} orderId={orderId} />;
+}
+
+function PaymentResult({ orderId }: { orderId: string }) {
+  const navigate = useNavigate();
   const [order, setOrder] = useState<PaymentOrderView | null>(null);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -116,10 +122,8 @@ export default function PaymentResultPage() {
               {error && <p className="tl-term text-[13px] text-red-400 mt-3">{error}</p>}
 
               <div className="flex flex-wrap gap-2 mt-6">
-                {status === 'pending' && order.payment_url && (
-                  <button onClick={() => openPaymentUrl(order.payment_url)} className="tl-btn">
-                    <ExternalLink size={13} /> Открыть оплату
-                  </button>
+                {['pending', 'failed', 'canceled'].includes(status) && (
+                  <PaymentRetry order={order} onReplace={next => navigate('?order=' + next.order_id, { replace: true })} />
                 )}
                 {status === 'pending' && (
                   <button onClick={() => void loadOrder(true)} disabled={checking} className="tl-btn ghost disabled:opacity-50">

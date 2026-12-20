@@ -186,7 +186,7 @@ export function playMicSound(on: boolean) {
 // При значениях ≤100% играет сам <audio> — Chromium использует его как опорный
 // сигнал для эхоподавления, поэтому в обычном режиме AEC не страдает.
 let outBoostCtx: AudioContext | null = null;
-const outBoosts = new Map<HTMLMediaElement, { src: MediaStreamAudioSourceNode; gain: GainNode }>();
+const outBoosts = new Map<HTMLMediaElement, { src: MediaStreamAudioSourceNode; gain: GainNode; track: MediaStreamTrack }>();
 
 export function applyOutputVolumeToElement(
   el: HTMLMediaElement,
@@ -194,35 +194,33 @@ export function applyOutputVolumeToElement(
   volume: number,
 ) {
   const v = Math.max(0, Math.min(2, volume));
-  const existing = outBoosts.get(el);
-  const teardown = () => {
-    if (!existing) return;
-    try { existing.src.disconnect(); existing.gain.disconnect(); } catch { /* ignore */ }
-    outBoosts.delete(el);
-  };
-
   if (v <= 1 || !track) {
-    teardown();
-    el.muted = false;
-    el.volume = v;
+    releaseOutputBoost(el);
+    if (el.muted) el.muted = false;
+    if (el.volume !== Math.min(1, v)) el.volume = Math.min(1, v);
     return;
   }
 
   try {
-    if (!outBoostCtx) outBoostCtx = new AudioContext();
-    void outBoostCtx.resume().catch(() => {});
-    let b = existing;
+    if (outBoosts.has(el) && outBoosts.get(el)?.track !== track) releaseOutputBoost(el);
+    if (!outBoostCtx) {
+      outBoostCtx = new AudioContext();
+      void setOutputBoostSink(getVoicePrefs().output_device_id);
+    }
+    if (outBoostCtx.state !== 'running') void outBoostCtx.resume().catch(() => {});
+    let b = outBoosts.get(el);
     if (!b) {
       const src = outBoostCtx.createMediaStreamSource(new MediaStream([track]));
       const gain = outBoostCtx.createGain();
       src.connect(gain).connect(outBoostCtx.destination);
-      b = { src, gain };
+      b = { src, gain, track };
       outBoosts.set(el, b);
     }
-    b.gain.gain.value = v;
-    el.volume = 1;
-    el.muted = true; // звук идёт из WebAudio
+    if (b.gain.gain.value !== Math.fround(v)) b.gain.gain.value = v;
+    if (el.volume !== 1) el.volume = 1;
+    if (!el.muted) el.muted = true; // звук идёт из WebAudio
   } catch {
+    releaseOutputBoost(el);
     el.muted = false;
     el.volume = Math.min(1, v);
   }
@@ -234,6 +232,10 @@ export function releaseOutputBoost(el: HTMLMediaElement) {
   if (!b) return;
   try { b.src.disconnect(); b.gain.disconnect(); } catch { /* ignore */ }
   outBoosts.delete(el);
+  if (!outBoosts.size && outBoostCtx) {
+    void outBoostCtx.close().catch(() => {});
+    outBoostCtx = null;
+  }
 }
 
 /** Направляет WebAudio-усиление на выбранное устройство вывода. */

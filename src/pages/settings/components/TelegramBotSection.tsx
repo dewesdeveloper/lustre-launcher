@@ -49,6 +49,7 @@ export default function TelegramBotSection() {
     setBusy(true); setErr(null);
     try {
       const { url } = await linkTelegramBot();
+      if (!/^https:\/\/t\.me\/LustreHUB_bot\?start=[a-z0-9_-]+$/i.test(url)) throw new Error('Недопустимый адрес бота');
       openExternal(url);
       // ждём, пока в Telegram нажмут «Запустить»
       stopPoll();
@@ -106,8 +107,7 @@ export default function TelegramBotSection() {
       ) : !st.linked ? (
         <>
           <p className="tl-term text-[15px] text-[var(--muted-2)] mb-4">
-            Уведомления об обновлениях игр, ответах поддержки и заявках в друзья — в Telegram, а ещё профиль,
-            поиск по каталогу и обращения в поддержку прямо из чата с @{bot}.
+            Подключите @{bot} для уведомлений и подтверждения входа без SMS. В личном чате нажмите «Запустить» и отправьте /security.
           </p>
           <div className="flex items-center gap-3 flex-wrap">
             <button type="button" className="tl-btn solid" disabled={busy} onClick={() => void connect()}>Подключить бота</button>
@@ -122,6 +122,11 @@ export default function TelegramBotSection() {
             </span>
             <button type="button" className="tl-btn ghost ml-auto" onClick={() => openExternal(`https://t.me/${bot}`)}>Открыть бота</button>
             <button type="button" className="tl-btn ghost" disabled={busy} onClick={() => void disconnect()}>Отключить</button>
+          </div>
+          <div className="mb-4 rounded-xl border border-white/10 p-4">
+            <h4 className="font-bold text-white">Безопасность</h4>
+            <p className="tl-term text-[15px] my-3">Привязка бота сама по себе не включает защиту. Отправьте /security, выберите «Включить подтверждения» и следуйте инструкции в письме. После включения войдите заново.</p>
+            <button type="button" className="tl-btn ghost" onClick={() => openExternal('https://t.me/LustreHUB_bot')}>Перейти в Telegram</button>
           </div>
           {st.blocked && (
             <p className="tl-term text-[15px] text-amber-300/80 mb-3">

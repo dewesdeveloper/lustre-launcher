@@ -34,6 +34,7 @@ export default function Login() {
   const [code, setCode] = useState('')
   const [step, setStep] = useState<Step>('creds')
   const [loginToken, setLoginToken] = useState('')
+  const [telegramApproval, setTelegramApproval] = useState(false)
   // Вход через OAuth с включённой 2FA: логина/пароля нет — не сохраняем пустые учётные
   // данные (иначе затёрся бы ранее сохранённый пароль аккаунта в «Кто играет?»)
   const [viaOAuth, setViaOAuth] = useState(false)
@@ -46,6 +47,7 @@ export default function Login() {
     setLoginToken(d.login_token);
     setError('');
     if (d.status === 'need_device_approval') {
+      setTelegramApproval(false);
       setStep('approve');
       return;
     }
@@ -135,6 +137,7 @@ export default function Login() {
 
       // Подтверждение входа с телефона (QR / push)
       if (response.data.need_device_approval) {
+        setTelegramApproval(response.data.telegram_approval === true);
         setLoginToken(response.data.login_token);
         setError('');
         setStep('approve');
@@ -236,9 +239,12 @@ export default function Login() {
       <AuthLayout>
         <FormHeader
           title="Подтверждение входа"
-          subtitle="Откройте приложение Lustre и подтвердите вход"
+          subtitle={telegramApproval ? 'Подтвердите вход в Telegram' : 'Откройте приложение Lustre и подтвердите вход'}
         />
         <div className="flex flex-col items-center gap-5 py-2">
+          {telegramApproval ? (
+            <p className="text-sm text-pearl/80 text-center">Откройте личный чат бота Lustre и нажмите «Подтвердить вход». Запрос действует три минуты.</p>
+          ) : <>
           <div className="bg-white p-4 rounded-2xl shadow-lg">
             <QRCodeSVG value={`lustremobile://approve?token=${loginToken}`} size={208} />
           </div>
@@ -246,6 +252,7 @@ export default function Login() {
             Отсканируйте QR-код в приложении Lustre
             <br />или подтвердите вход из push-уведомления.
           </p>
+          </>}
           {error && <p className="text-xs text-accent font-bold">{error}</p>}
           <div className="flex items-center gap-2 text-pearl/70 text-[11px] font-bold uppercase tracking-widest">
             <Loader2 className="animate-spin" size={13} /> Ожидаем подтверждение…
@@ -272,7 +279,7 @@ export default function Login() {
           title={isTotp ? 'Двухфакторный вход' : isVerify ? 'Подтвердите почту' : 'Подтверждение входа'}
           subtitle={
             isTotp
-              ? 'Введите 6-значный код из приложения-аутентификатора'
+              ? message || 'Введите 6-значный код из приложения-аутентификатора'
               : message || (isVerify ? 'Введите код из письма' : 'Введите код, отправленный на вашу почту')
           }
         />
@@ -282,7 +289,7 @@ export default function Login() {
             inputMode="numeric"
             autoComplete="one-time-code"
             maxLength={6}
-            placeholder={isTotp ? 'Код приложения' : 'Код из письма'}
+            placeholder={isTotp ? 'Код подтверждения' : 'Код из письма'}
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
             className="text-center text-lg tracking-[0.5em]"

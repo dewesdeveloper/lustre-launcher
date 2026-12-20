@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Download, Gamepad2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../api';
+import { LimitedCache } from '../../../utils/limitedCache';
 
 type GameBrief = { id: number; title: string; cover: string };
 
 // Игры уже показанных приглашений: в ленте одна игра может встречаться много раз
-const cache = new Map<number, Promise<GameBrief | null>>();
+const cache = new LimitedCache<number, Promise<GameBrief | null>>(256);
 
 function loadGame(id: number): Promise<GameBrief | null> {
   let p = cache.get(id);

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { readSession, sessionInfo } from './api/sessionToken';
+import { startPolling } from './utils/poll';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { matchGameTitle } from './utils/matchGameTitle';
 import api from './api';
@@ -52,6 +54,11 @@ import { usePageRefreshKey } from './utils/pageRefresh';
 import { showQuickExit, type QuickExitInfo } from './utils/launchResult';
 import { type InstallExtrasInfo } from './utils/installExtras';
 import InstallExtrasDialog from './components/InstallExtrasDialog';
+import { Loading } from './components/Loading';
+import { closeBigPicture, useBigPictureOpen } from './pages/bigpicture/store';
+
+// Big Picture грузится отдельным файлом при первом входе в режим
+const BigPicture = lazy(() => import('./pages/bigpicture/BigPicture'));
 
 // Накопленное время в игре до отправки на сервер: по аккаунту и записи реестра лаунчера
 type PlayBucket = { userId: number; regId: string; name: string; catalogId: number; pending: number; inFlight: boolean; done: boolean };
@@ -113,6 +120,12 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
   const { updateProfile } = useAuth();
   usePendingRedeem(user?.id, dialog, updateProfile);
   const pageKey = usePageRefreshKey();
+  // Big Picture: слой во весь экран поверх обычного интерфейса; тот под ним прячем (не рисуется),
+  // но не размонтируем — страницы, загрузки и всё фоновое продолжают работать
+  const bigPicture = useBigPictureOpen();
+  const underBp = bigPicture ? { visibility: 'hidden' as const } : undefined;
+  // выход из аккаунта и т.п. размонтирует оболочку — окно не должно остаться во весь экран
+  useEffect(() => () => closeBigPicture(), []);
   useEffect(() => {
     const electron = (window as any).electron;
     const off = electron?.onGameQuickExit?.((info: QuickExitInfo) => { void showQuickExit(info, dialog); });
@@ -356,12 +369,16 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
         } catch { /* ignore */ }
       }
     };
-    const flushOnClose = () => sendWithToken(localStorage.getItem('token'), userIdRef.current);
+    const flushOnClose = () => {
+      const info = sessionInfo();
+      if (info !== undefined && info?.user_id !== userIdRef.current) return;
+      sendWithToken(info?.id ?? readSession(), userIdRef.current);
+    };
     window.addEventListener('beforeunload', flushOnClose);
     // Смена аккаунта в окне выбора аккаунта: оно записывает новый токен, затем это окно перезагружается.
     // Остаток досылаем старым токеном — иначе он ушёл бы на новый аккаунт.
     const onTokenChange = (e: StorageEvent) => {
-      if (e.key !== 'token' || !e.oldValue || e.oldValue === e.newValue) return;
+      if (sessionInfo() !== undefined || e.key !== 'token' || !e.oldValue || e.oldValue === e.newValue) return;
       sendWithToken(e.oldValue, userIdRef.current);
       const uid = userIdRef.current;
       for (const [key, b] of [...playBucketsRef.current]) if (b.userId === uid && !b.inFlight) playBucketsRef.current.delete(key);
@@ -399,13 +416,10 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
   useEffect(() => {
     const electron = (window as any).electron;
     if (!user?.id || !electron?.installedGames) return;
-    const run = () => {
-      void checkInstalledUpdates(electron).catch(() => {});
-      void showWishlistNotices().catch(() => {}); // игра из вишлиста появилась / обновилась
-    };
-    const first = window.setTimeout(run, 60_000);
-    const timer = window.setInterval(run, 6 * 3600_000);
-    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+    return startPolling(() => Promise.allSettled([
+      checkInstalledUpdates(electron),
+      showWishlistNotices(),
+    ]), 6 * 3600_000, { initialDelay: 60_000, whenHidden: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -475,10 +489,10 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
   return (
     <InstallFlowProvider>
     <div className="flex flex-col h-screen w-full bg-main-bg overflow-hidden font-sans text-pearl">
-      <Navbar />
+      <div className="contents" style={underBp}><Navbar /></div>
 
       <div className="flex flex-1 overflow-hidden relative">
-        <SidebarGames />
+        <div className="contents" style={underBp}><SidebarGames /></div>
         <VoiceConnectedBar />
         <VoiceInviteToast />
         <Slot name="layout" />
@@ -486,7 +500,7 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
         {isElectron && user?.id ? <FirstRunStorageModal /> : null}
         {installExtras ? <InstallExtrasDialog info={installExtras} onClose={() => setInstallExtras(null)} /> : null}
 
-        <main ref={mainRef} className="flex-1 overflow-y-auto custom-scrollbar relative">
+        <main ref={mainRef} className="flex-1 overflow-y-auto custom-scrollbar relative" style={underBp}>
 
           {/* Фон: неоновая сетка/сканлайны/glow-пятна в стиле шаблонов */}
           <ThemeDecor />
@@ -497,7 +511,8 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
           {/* КОНТЕНТ СТРАНИЦЫ */}
           {/* key: кнопка ⟳ в навигации пересоздаёт только страницу (utils/pageRefresh.ts) */}
           <div key={pageKey} data-page-content className="h-full w-full relative" style={{ zIndex: 10 }}>
-            {children ?? <Outlet />}
+            {/* страницы грузятся при первом заходе (App.tsx): шапка и меню остаются на месте */}
+            <Suspense fallback={<Loading className="h-full" />}>{children ?? <Outlet />}</Suspense>
           </div>
 
         </main>
@@ -509,6 +524,7 @@ export default function MainLayout({ children }: { children?: ReactNode }) {
       <HolidaySnow drift={false} />
       <CallOverlay />
       <GroupCallOverlay />
+      {bigPicture ? <Suspense fallback={<div className="fixed inset-0 z-[105] bg-[#060309]" />}><BigPicture /></Suspense> : null}
     </div>
     </InstallFlowProvider>
   );

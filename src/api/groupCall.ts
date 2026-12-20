@@ -3,6 +3,7 @@ import { leaveVoiceForCall } from './voiceBridge';
 import { getVoicePrefs, buildAudioConstraints, subscribeVoicePrefs, applyOutputVolumeToElement, releaseOutputBoost } from './voicePrefs';
 import * as lk from './livekitRoom';
 import { getPreset } from './mediaQuality';
+import { warmVideoCodecs, preferVideoCodecs } from './videoCodec';
 import { getIceServers } from './ice';
 import { cachedStream } from '../utils/streamCache';
 import { VoiceGate, readAudioLevels, resetSpeakingCache, AUDIO_LEVEL_GATE } from './speaking';
@@ -67,7 +68,6 @@ const peers = new Map<number, RTCPeerConnection>();
 const pendingIce = new Map<number, RTCIceCandidateInit[]>();
 const remoteAudio = new Map<number, HTMLAudioElement>();
 const remoteVideoStreams = new Map<number, MediaStream>();
-let voiceLoop: ReturnType<typeof setInterval> | null = null;
 // mesh: кто создал соединение — только инициатор поднимает ICE restart
 const peerInitiator = new Map<number, boolean>();
 // mesh: наблюдение/рестарты для оборвавшихся peer-соединений
@@ -96,17 +96,11 @@ async function getUserMediaSafe(): Promise<MediaStream> {
 
 async function ensureLocalStream() {
   if (!localStream) localStream = await getUserMediaSafe();
-  if (!voiceLoop) {
-    voiceLoop = setInterval(() => {
-      if (!localStream) return;
-      const enabled = !state.micMuted;
-      localStream.getAudioTracks().forEach((t) => (t.enabled = enabled));
-    }, 400);
-  }
+  // Дальнейшие изменения применяет toggleGroupMute.
+  localStream.getAudioTracks().forEach(t => { t.enabled = !state.micMuted; });
 }
 
 function cleanup() {
-  if (voiceLoop) { clearInterval(voiceLoop); voiceLoop = null; }
   stopSpeakingWatch();
   offLKSpeaking?.(); offLKSpeaking = null;
   meshReconnectTimers.forEach((t) => clearTimeout(t));
@@ -279,6 +273,7 @@ async function createPeer(userId: number, initiator: boolean): Promise<RTCPeerCo
   if (existing) return existing;
   await ensureLocalStream();
 
+  void warmVideoCodecs(getPreset());
   const pc = new RTCPeerConnection({ iceServers: await getIceServers() });
   peers.set(userId, pc);
   peerInitiator.set(userId, initiator);
@@ -334,6 +329,7 @@ async function createPeer(userId: number, initiator: boolean): Promise<RTCPeerCo
   };
 
   if (initiator) {
+    preferVideoCodecs(pc, getPreset());
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     sendWS({ type: 'group.call.offer', call_id: state.callId, target_user_id: userId, sdp: { type: offer.type, sdp: offer.sdp } });
@@ -349,6 +345,7 @@ async function renegotiateAll(retries = 10) {
     // иначе только что добавленный трек (камера/экран) до него не доедет.
     if (pc.signalingState !== 'stable') { skipped = true; continue; }
     try {
+      preferVideoCodecs(pc, getPreset());
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       sendWS({ type: 'group.call.offer', call_id: state.callId, target_user_id: userId, sdp: { type: offer.type, sdp: offer.sdp } });
@@ -376,6 +373,7 @@ function handleRemoteOffer(callId: string, from: GroupCallParticipant, sdp: RTCS
     }
     await pc.setRemoteDescription(new RTCSessionDescription(sdp));
     await flushIce(from.id);
+    preferVideoCodecs(pc, getPreset());
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     sendWS({ type: 'group.call.answer', call_id: callId, target_user_id: from.id, sdp: { type: answer.type, sdp: answer.sdp } });

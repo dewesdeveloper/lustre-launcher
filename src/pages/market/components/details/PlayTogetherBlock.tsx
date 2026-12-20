@@ -8,6 +8,7 @@ import { apiErrorMessage } from '../../../../api/errors';
 import { openChatWindow } from '../../../../utils/openChat';
 import { proNick } from '../../../../utils/proNick';
 import { formatPlaytime } from '../../../../utils/playtime';
+import { startPolling } from '../../../../utils/poll';
 
 // «Играть вместе» (сервер: controllers/play_together.go): кто из друзей сейчас в этой игре, кто
 // готов поиграть и у кого она есть. «Готов играть» на час видят друзья с этой игрой; приглашение
@@ -34,8 +35,8 @@ export default function PlayTogetherBlock({ gameId, title }: { gameId: number; t
   }, [gameId]);
   useEffect(() => {
     load();
-    const t = window.setInterval(load, 60_000);
-    return () => window.clearInterval(t);
+    const stopPoll = startPolling(load, 60_000);
+    return stopPoll;
   }, [load]);
 
   const toggleReady = async () => {

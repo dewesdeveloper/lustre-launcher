@@ -1,3 +1,4 @@
+import SettingsRange from '../../../components/SettingsRange';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { useSettings } from '../../../context/SettingsContext';
@@ -171,15 +172,14 @@ export default function InterfaceTab() {
         </p>
         <div className={`flex items-center gap-4 ${sounds ? '' : 'opacity-40 pointer-events-none'}`}>
           <span className="tl-term text-[15px] tl-muted shrink-0">Громкость</span>
-          <input
-            type="range"
+          <SettingsRange
             min={0}
             max={1}
             step={0.05}
             value={volume}
             onChange={(e) => { const v = Number(e.target.value); setVolume(v); setUiVolume(v); }}
             onPointerUp={() => playUi('click')}
-            className="flex-1 accent-[color:var(--color-accent)] cursor-pointer"
+            className="flex-1"
           />
           <span className="tl-term text-[17px] tl-pink tabular-nums w-12 text-right">{Math.round(volume * 100)}%</span>
         </div>
@@ -202,14 +202,13 @@ export default function InterfaceTab() {
         </div>
         <p className="tl-term text-[15px] text-[var(--muted-2)] mb-4">Увеличивает или уменьшает элементы всего интерфейса лаунчера.</p>
 
-        <input
-          type="range"
+        <SettingsRange
           min={0.8}
           max={1.5}
           step={0.05}
           value={uiScale}
           onChange={(e) => setScale(Number(e.target.value))}
-          className="w-full accent-[color:var(--color-accent)] cursor-pointer"
+          className="w-full"
         />
         <div className="flex justify-between tl-term text-[14px] text-[var(--muted-2)] mt-1">
           <span>80%</span>

@@ -48,6 +48,8 @@ export interface InstalledGame {
   crackApplied?: string;
   /** в раздаче нашлись дополнения (DLC, патчи…) и инструкции — их можно открыть со страницы игры */
   extras?: { items?: string[] };
+  /** запускается с японской локалью (electron/japanLocale.cjs); нет поля — игра её не поддерживает */
+  japanLocaleOn?: boolean;
 }
 
 export interface Tag { id: number; name: string }

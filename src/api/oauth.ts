@@ -31,6 +31,7 @@ export function getOAuthLinkUrl(provider: string): Promise<OAuthStartInfo> {
 /** need_totp / need_device_approval — включена 2FA: сессии ещё нет, нужен второй фактор по login_token. */
 export interface OAuthResultData {
   status: string;
+  session_ready?: boolean;
   token?: string;
   reason?: string;
   username?: string;

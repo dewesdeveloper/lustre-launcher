@@ -10,6 +10,7 @@ import GameMiniCover from '../../components/GameMiniCover';
 import { UserAvatarHover } from '../../components/UserAvatarHover';
 import { Loading } from '../../components/Loading';
 import { useAuth } from '../../context/AuthContext';
+import { startPolling } from '../../utils/poll';
 
 /** Запись из /friends/user/:username — нужны только данные самого друга */
 type Friend = {
@@ -78,8 +79,8 @@ function useProfileFriends(username?: string) {
       },
     );
     pull();
-    const timer = setInterval(pull, REFRESH_MS);
-    return () => { alive = false; clearInterval(timer); };
+    const stopPoll = startPolling(pull, REFRESH_MS);
+    return () => { alive = false; stopPoll(); };
   }, [username]);
 
   return friends;

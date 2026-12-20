@@ -1,3 +1,4 @@
+import { startPolling } from '../../../../utils/poll';
 import { useEffect, useState } from 'react';
 import { Loader2, Pause, Play, Trash2, PackageOpen, CheckCircle2, AlertTriangle, Users } from 'lucide-react';
 import type { Download } from '../../types';
@@ -38,8 +39,7 @@ function ScanStatus({ id, startedAt }: { id: string; startedAt?: number }) {
   const [now, setNow] = useState(() => Date.now());
   const [skipping, setSkipping] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    return startPolling(() => setNow(Date.now()), 1000, { focusDuringGame: true });
   }, []);
   const elapsed = startedAt ? now - startedAt : 0;
   const skip = async () => {

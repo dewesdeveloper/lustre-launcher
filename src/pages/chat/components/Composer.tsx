@@ -277,9 +277,13 @@ export function AttachDialog({ files, onCancel, onSend, maxLen = MAX_MESSAGE_LEN
   const [caption, setCaption] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ index: number; total: number; percent: number } | null>(null);
-  const [previews] = useState(() => files.map((f) => (f.type.startsWith('image/') || f.type.startsWith('video/') ? URL.createObjectURL(f) : '')));
-
-  useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews]);
+  // Создаём URL только после монтирования: отменённый рендер не оставляет blob в памяти.
+  const [previews, setPreviews] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    const urls = files.map(f => f.type.startsWith('image/') || f.type.startsWith('video/') ? URL.createObjectURL(f) : '');
+    setPreviews(urls);
+    return () => urls.forEach(url => { if (url) URL.revokeObjectURL(url); });
+  }, [files]);
 
   const send = async () => {
     if (busy) return;

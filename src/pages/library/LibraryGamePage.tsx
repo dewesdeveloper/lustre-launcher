@@ -28,6 +28,7 @@ import { gameBannerUrl, gameBannerFallback } from '../../utils/gameBanner';
 import { formatPlaytime } from '../../utils/playtime';
 import { reportDownload } from '../../api/downloadStats';
 import { sourceKeyFor } from '../../api/scanReports';
+import { allNeedJapanLocale, needsJapanLocale } from '../../utils/japanLocale';
 import VirusCheckModal from './components/VirusCheckModal';
 import { reportRemoteInstall, type RemoteInstallState } from '../../api/remoteInstall';
 import { beforeLaunch } from '../../api/cloudSaves';
@@ -126,6 +127,8 @@ export default function LibraryGamePage() {
       try {
         setLoading(true);
         const res = await api.get(`/games/${id}`);
+        // игра могла быть установлена до того, как лаунчер научился японской локали
+        if (allNeedJapanLocale(res.data?.sources)) await electron?.japanLocaleHint?.(Number(id), true);
         setGame(res.data);
         try {
           const lib = await api.get('/library/');
@@ -286,6 +289,7 @@ export default function LibraryGamePage() {
             gameId: Number(id),
             gameTitle: game?.title,
             inPlaceOf: inPlaceRef.current || undefined,
+            japanLocale: needsJapanLocale(source),
           });
           inPlaceRef.current = null;
         } else if (electron?.httpDownload) {
@@ -297,6 +301,7 @@ export default function LibraryGamePage() {
             filename: downloadName,
             // источник из каталога — к нему привяжется итог проверки Защитником после скачивания
             sourceKey: sourceKeyFor(source),
+            japanLocale: needsJapanLocale(source),
           });
         } else {
           window.open(locator, '_blank');
@@ -380,6 +385,14 @@ export default function LibraryGamePage() {
       setSetupBusy(false);
       refreshInstalled();
     }
+  };
+
+  const toggleJapanLocale = async () => {
+    if (!installed?.id) return;
+    const res = await electron?.setJapanLocale?.(installed.id, !installed.japanLocaleOn);
+    setShortcutMsg(res?.ok ? `Японская локаль ${res.on ? 'включена' : 'выключена'}` : (res?.error || 'Не удалось изменить'));
+    setTimeout(() => setShortcutMsg(''), 2500);
+    refreshInstalled();
   };
 
   const createShortcut = async () => {
@@ -599,6 +612,7 @@ export default function LibraryGamePage() {
               onPickExe={pickExe}
               onCreateShortcut={createShortcut}
               onReveal={reveal}
+              onToggleJapanLocale={toggleJapanLocale}
               onUninstall={uninstall}
               onRemoveFromLibrary={inLibrary ? removeFromLibrary : undefined}
               onOpenStore={() => navigate(`/games/${game.ID}`)}

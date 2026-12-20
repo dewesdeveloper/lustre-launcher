@@ -124,7 +124,8 @@ export const StoreSubNav = () => {
     // z-[30]: ниже основной панели навигации
     <div className="relative z-[30]">
       <div className="px-6 pt-4">
-        <div className="max-w-[1500px] mx-auto flex items-center gap-3 border border-[var(--line)] bg-[#0b0512]/85 backdrop-blur-2xl px-3 py-2.5">
+        {/* без backdrop-blur: размытие под панелью пересчитывалось на каждом кадре движущегося фона */}
+        <div className="max-w-[1500px] mx-auto flex items-center gap-3 border border-[var(--line)] bg-[#0b0512]/95 px-3 py-2.5">
           <div
             className="w-9 h-9 border-2 border-accent flex items-center justify-center shrink-0 text-accent"
             style={{ clipPath: 'polygon(0 6px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%)' }}

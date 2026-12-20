@@ -1,3 +1,4 @@
+import { saveSession } from '../../../api/sessionToken';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconBrandGithub, IconBrandGoogle, IconBrandSteam, IconBrandTelegram } from '@tabler/icons-react';
 import { getOAuthProviders, getOAuthStartUrl, getOAuthResult, type OAuthResultData } from '../../../api/oauth';
@@ -93,8 +94,8 @@ export function SocialButtons({ onDone, disabled, consent = false, onBlocked, on
         if (token.cancelled) return;
         try {
           const data = await getOAuthResult(state, poll);
-          if (data.status === 'ok' && data.token) {
-            localStorage.setItem('token', data.token);
+          if (data.status === 'ok' && (data.session_ready || data.token)) {
+            if (data.token) saveSession(data.token);
             // Доверенное устройство: без него после 72 ч сессию не продлить и выкидывает из аккаунта
             if (data.username && data.device_token) saveDeviceToken(data.username, data.device_token);
             if (fallbackTimer.current) { clearTimeout(fallbackTimer.current); fallbackTimer.current = null; }

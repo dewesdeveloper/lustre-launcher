@@ -18,6 +18,7 @@ import CommunityFeed, { type CommunityFeedKind, type PublishTab } from './compon
 import PublishContentModal from './components/PublishContentModal';
 import InviteModal from './components/InviteModal';
 import { formatOf } from './formats';
+import { startPolling } from '../../utils/poll';
 
 const STATS_POLL_MS = 60_000;
 const FEED_TABS: CommunityFeedKind[] = ['screenshots', 'workshop', 'broadcasts'];
@@ -34,10 +35,10 @@ function useLiveStats(lowBandwidth: boolean): CommunityStats | null {
     };
     refresh();
     if (lowBandwidth) return;
-    const timer = setInterval(refresh, STATS_POLL_MS);
+    const stopPoll = startPolling(refresh, STATS_POLL_MS);
     document.addEventListener('visibilitychange', refresh);
     return () => {
-      clearInterval(timer);
+      stopPoll();
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [lowBandwidth]);

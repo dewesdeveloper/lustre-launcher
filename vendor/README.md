@@ -28,6 +28,14 @@
   https://github.com/qbittorrent/qBittorrent/tree/release-5.1.4
 - Настройка и запуск: `electron/qbManaged.cjs`.
 
+## locale-remulator/ — запуск японских игр с японской локалью
+
+- `LRProc.exe`, `LRHookx32.dll`, `LRHookx64.dll`, `LRSubMenus.dll`, `LICENSE` — без изменений из выпуска
+  Locale Remulator 1.6.0. Лицензия LGPL-3.0, исходники: https://github.com/InWILL/Locale_Remulator/tree/v1.6.0
+- Подменяет кодовую страницу (932) и язык только процессу игры; в Windows ничего не устанавливает и не меняет.
+- `LRConfig.xml` с профилем пишет сам лаунчер (`electron/japanLocale.cjs`), файлы запускаются из копии в
+  `%APPDATA%/LustreHub/locale-remulator`: DLL загружена в игру и иначе мешала бы обновлению лаунчера.
+
 ## bergamot/ — офлайн-движок машинного перевода (автоперевод игр)
 
 - `bergamot-translator-worker.wasm` + `bergamot-translator-worker.js` — без изменений из npm-пакета

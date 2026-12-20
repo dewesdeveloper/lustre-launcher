@@ -1,3 +1,4 @@
+import SettingsRange from '../../../components/SettingsRange';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useSettings } from '../../../context/SettingsContext';
@@ -48,10 +49,9 @@ function Slider({ label, value, onChange, note }: { label: string; value: number
         <span className="tl-head text-[10px] font-bold uppercase tracking-[0.1em] text-white">{label}</span>
         <span className="tl-term text-[17px] tl-pink tabular-nums">{Math.round(value * 100)}%</span>
       </div>
-      <input
-        type="range" min={0} max={2} step={0.05} value={value}
+      <SettingsRange min={0} max={2} step={0.05} value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-[color:var(--color-accent)] cursor-pointer"
+        className="w-full"
       />
       <p className="tl-term text-[14px] text-[var(--muted-2)] mt-1">{note}</p>
     </div>
@@ -230,10 +230,9 @@ export default function VoiceTab() {
                 {voice.sensitivity_db <= -100 ? 'всё передаётся' : `${voice.sensitivity_db} дБ`}
               </span>
             </div>
-            <input
-              type="range" min={-100} max={0} step={1} value={voice.sensitivity_db}
+            <SettingsRange min={-100} max={0} step={1} value={voice.sensitivity_db}
               onChange={(e) => tune({ sensitivity_db: Number(e.target.value) })}
-              className="w-full accent-[color:var(--color-accent)] cursor-pointer"
+              className="w-full"
             />
           </div>
         )}

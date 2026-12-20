@@ -7,6 +7,7 @@ import { ConnectionBars } from '../callStage';
 import type { CallQuality } from '../../api/livekitRoom';
 import { CtlBtn, HangupBtn, PersonTile, StreamTile, gridStyle, fallbackAvatar } from './CallUI';
 import '../voice/voice.css';
+import { trackCallWindow } from '../../utils/windowIdle';
 
 export interface CallPerson {
   key: string;
@@ -64,6 +65,9 @@ type Tile = { key: string; kind: 'person' | 'stream'; p: CallPerson };
 export default function CallWindow(props: CallWindowProps) {
   const { status, people } = props;
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (status === 'active') return trackCallWindow(expanded);
+  }, [status, expanded]);
   const [focus, setFocus] = useState<string | null>(null);
   const seenStreams = useRef<Set<string>>(new Set());
 

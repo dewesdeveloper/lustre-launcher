@@ -1,5 +1,5 @@
 import type React from 'react';
-import { Settings, Info, Heart, FolderSearch, Pin, FolderOpen, Trash2, LibraryBig } from 'lucide-react';
+import { Settings, Info, Heart, FolderSearch, Pin, FolderOpen, Trash2, LibraryBig, Languages } from 'lucide-react';
 import type { InstalledGame } from '../types';
 
 interface Props {
@@ -15,6 +15,7 @@ interface Props {
   onPickExe: () => void;
   onCreateShortcut: () => void;
   onReveal: () => void;
+  onToggleJapanLocale: () => void;
   onUninstall: () => void;
   /** удалить из библиотеки (установленная игра удаляется и с компьютера); нет — пункт скрыт */
   onRemoveFromLibrary?: () => void;
@@ -40,6 +41,7 @@ const GameActionsMenu = ({
   onPickExe,
   onCreateShortcut,
   onReveal,
+  onToggleJapanLocale,
   onUninstall,
   onRemoveFromLibrary,
   onOpenStore,
@@ -116,6 +118,15 @@ const GameActionsMenu = ({
                   >
                     <FolderOpen size={13} className="text-accent shrink-0" /> Просмотреть локальные файлы
                   </button>
+                  {installed?.japanLocaleOn !== undefined && (
+                    <button
+                      onClick={() => { onToggleJapanLocale(); setMenuOpen(false); }}
+                      className={`${item} flex items-center gap-2.5`}
+                      title="Для старых японских игр: вместо текста каракули или игра не запускается. Язык Windows не меняется"
+                    >
+                      <Languages size={13} className="text-accent shrink-0" /> Японская локаль: {installed.japanLocaleOn ? 'вкл' : 'выкл'}
+                    </button>
+                  )}
                   <div className="my-1 border-t border-[var(--line)]" />
                   <button
                     onClick={() => { onUninstall(); setMenuOpen(false); }}

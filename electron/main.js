@@ -1,3 +1,5 @@
+import authBrokerModule from './auth-broker.cjs'
+import sessionVault from './session-vault.cjs'
 import { app, BrowserWindow, ipcMain, net, nativeImage, shell, dialog, globalShortcut, session, desktopCapturer, Notification, safeStorage, clipboard, powerMonitor } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,6 +21,8 @@ import powershell from './powershell.cjs'
 import hosts from './hosts.cjs'
 import defender from './defender.cjs'
 import cloudSaves from './cloudSaves.cjs'
+import cloudSaveState from './cloudSaveState.cjs'
+import deviceStore from './deviceStore.cjs'
 import uninstallEntry from './uninstallEntry.cjs'
 import achievements from './achievements.cjs'
 import muteInstaller from './muteInstaller.cjs'
@@ -42,11 +46,12 @@ const DIST_DIR = path.normalize(path.join(__dirname, '../dist')).toLowerCase()
 function isAppUrl(raw) {
   if (typeof raw !== 'string' || !raw) return false
   const dev = process.env.VITE_DEV_SERVER_URL
-  if (dev && raw.startsWith(dev)) return true
+
   try {
     const u = new URL(raw)
+    if (!app.isPackaged && dev && /^https?:$/.test(u.protocol) && u.origin === new URL(dev).origin) return true
     if (u.protocol !== 'file:') return false
-    return path.normalize(fileURLToPath(u)).toLowerCase().startsWith(DIST_DIR)
+    return path.normalize(fileURLToPath(u)).toLowerCase().startsWith(DIST_DIR + path.sep)
   } catch {
     return false
   }
@@ -100,6 +105,29 @@ function trustedSender(e) {
     return fn(e, ...args)
   })
 }
+import configureVideo from './video-acceleration.cjs'
+configureVideo(app)
+// Диагностический запуск без изменения сохранённых настроек.
+if (process.argv.includes('--lustre-no-gpu')) app.disableHardwareAcceleration()
+else if (process.platform === 'win32' && !process.argv.includes('--lustre-default-gpu-memory')) {
+  // Бюджеты композитора и вытесняемого кэша, а не лимит памяти всего процесса.
+  // Сохраняем явные параметры запуска для диагностики на других видеокартах.
+  for (const [key, value] of [
+    ['force-gpu-mem-available-mb', '128'],
+    ['force-gpu-mem-discardable-limit-mb', '64'],
+  ]) {
+    if (!app.commandLine.hasSwitch(key)) app.commandLine.appendSwitch(key, value)
+  }
+}
+
+// Кэш каталога на диске убран (0.2.24): удаляем файл, оставшийся от прошлых версий
+app.whenReady().then(() => {
+  // только файлы кэша: в этой же папке старые версии хранили загрузки (LEGACY_QB_SAVE_PATH)
+  for (const f of ['catalog-v2.json', 'catalog-v2.json.tmp', 'catalog-v2.meta.json']) {
+    fs.promises.rm(path.join(app.getPath('temp'), 'LustreHub', f), { force: true }).catch(() => {})
+  }
+})
+
 // --- Защищённое хранилище (токены доверенных устройств) ---
 // Значения шифруются системой (DPAPI в Windows): файл не расшифровать под другим
 // пользователем или на другом компьютере. Раньше токены лежали в localStorage,
@@ -109,7 +137,12 @@ function readSecureStore() {
   try { return JSON.parse(fs.readFileSync(SECURE_STORE_FILE(), 'utf8')) || {} } catch { return {} }
 }
 function writeSecureStore(data) {
-  try { fs.writeFileSync(SECURE_STORE_FILE(), JSON.stringify(data), { encoding: 'utf8', mode: 0o600 }) } catch (e) { console.error('[secure-store] write:', e) }
+  try {
+    const file = SECURE_STORE_FILE()
+    fs.writeFileSync(file + '.tmp', JSON.stringify(data), { encoding: 'utf8', mode: 0o600 })
+    fs.renameSync(file + '.tmp', file)
+    return true
+  } catch (e) { console.error('[secure-store] write:', e); return false }
 }
 function sealValue(text) {
   if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(text).toString('base64')
@@ -123,23 +156,57 @@ function openValue(sealed) {
   } catch { /* повреждено или чужой пользователь Windows */ }
   return null
 }
+const authSession = sessionVault.createSession({
+  isAppUrl, dev: !app.isPackaged,
+  load: () => openValue(readSecureStore().sessionJwt),
+  persist: token => {
+    const data = readSecureStore()
+    if (token === null) delete data.sessionJwt
+    else {
+      if (!safeStorage.isEncryptionAvailable() ||
+          (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) return false
+      try { data.sessionJwt = 'enc:' + safeStorage.encryptString(token).toString('base64') }
+      catch { return false }
+    }
+    return writeSecureStore(data)
+  }
+})
+const authBroker = authBrokerModule.createBroker({ session: authSession, dev: !app.isPackaged })
+app.whenReady().then(() => {
+  session.defaultSession.webRequest.onBeforeRequest(authBroker.blockDirect)
+  session.defaultSession.webRequest.onBeforeSendHeaders(authSession.authorize)
+})
+ipcMain.handle('auth-session:request', (e, input) => {
+  if (e.senderFrame !== e.sender.mainFrame) throw Error('Invalid frame')
+  return authBroker.send(input)
+})
+ipcMain.on('auth-session:info', e => { e.returnValue = authSession.info() })
+ipcMain.on('auth-session:save', (e, jwt) => {
+  e.returnValue = typeof jwt === 'string' && jwt.length < 32768 && authSession.save(jwt)
+})
+ipcMain.on('auth-session:clear', e => { authBroker.reset(); e.returnValue = authSession.clear() })
 const SECURE_KEY_RE = /^[\w.-]{1,64}$/
 ipcMain.on('secure-store:get', (e, key) => {
-  if (!SECURE_KEY_RE.test(String(key))) { e.returnValue = null; return }
-  e.returnValue = openValue(readSecureStore()[key])
+  if (!trustedSender(e) || typeof key !== 'string' || key === 'sessionJwt' || !SECURE_KEY_RE.test(key)) { e.returnValue = null; return }
+  try { e.returnValue = authBroker.stored(key, openValue(readSecureStore()[key])) }
+  catch { e.returnValue = null }
 })
 ipcMain.on('secure-store:set', (e, key, value) => {
-  if (!SECURE_KEY_RE.test(String(key)) || typeof value !== 'string' || value.length > 100000) { e.returnValue = false; return }
+  if (!trustedSender(e) || typeof key !== 'string' || key === 'sessionJwt' || !SECURE_KEY_RE.test(key) || typeof value !== 'string' || value.length > 100000) { e.returnValue = false; return }
   const data = readSecureStore()
-  data[key] = sealValue(value)
-  writeSecureStore(data)
-  e.returnValue = true
+  if (['knownAccounts','deviceToken','deviceTokens'].includes(key) &&
+      (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'))) {
+    e.returnValue = false
+    return
+  }
+  try { data[key] = sealValue(authBroker.stored(key, value, true)) } catch { e.returnValue = false; return }
+  e.returnValue = writeSecureStore(data)
 })
 ipcMain.on('secure-store:remove', (e, key) => {
   const data = readSecureStore()
+  if (!trustedSender(e) || typeof key !== 'string' || key === 'sessionJwt' || !SECURE_KEY_RE.test(key)) { e.returnValue = false; return }
   delete data[String(key)]
-  writeSecureStore(data)
-  e.returnValue = true
+  e.returnValue = writeSecureStore(data)
 })
 
 // .exe, выбранные пользователем в диалоге «Указать exe» (set-game-exe принимает только их
@@ -306,6 +373,7 @@ updater.init({
   getMainWindow: () => mainWindow,
   appIcon: APP_ICON,
   isBusy: () => launcherBusy(),
+  isPlaying: () => playtime.runningGames().length > 0,
   isQuitting: () => isQuitting,
   setQuitting: (v) => { isQuitting = v },
 })
@@ -338,7 +406,7 @@ function rememberDownloadTitle(hash, title) {
   try { fs.writeFileSync(downloadTitlesFile(), JSON.stringify(all)) } catch { /* не критично */ }
 }
 
-ipcMain.handle('torrent-add', async (event, { magnetURI, gameId, gameTitle, inPlaceOf }) => {
+ipcMain.handle('torrent-add', async (event, { magnetURI, gameId, gameTitle, inPlaceOf, japanLocale: needsLocale }) => {
   console.log('[Torrent] add:', gameTitle)
   // каталожный id кладём в тег торрента — при установке он станет catalogId
   // для учёта наигранного времени
@@ -359,6 +427,7 @@ ipcMain.handle('torrent-add', async (event, { magnetURI, gameId, gameTitle, inPl
     else await qbResumeTorrent(magnetURI).catch(() => {})
   }
   rememberDownloadTitle(result.hash || magnetHash(magnetURI), gameTitle)
+  japanLocale.rememberHint(gameId, needsLocale)
   startStatusPolling()
   return { id: magnetURI, info: { gameTitle } }
 })
@@ -380,11 +449,33 @@ ipcMain.handle('torrent-list', async () => [...httpList(), ...(await qbGetTorren
 // Названия игр из каталога по хешу раздачи (для списка загрузок на телефоне)
 ipcMain.handle('download-titles', () => loadDownloadTitles())
 ipcMain.handle('torrent-health', async (e, magnets) => torrentHealthForMagnets(magnets))
-ipcMain.handle('http-download-start', async (e, opts) => httpDownloadStart(opts || {}))
+ipcMain.handle('http-download-start', async (e, opts) => {
+  japanLocale.rememberHint(opts?.gameId, opts?.japanLocale)
+  return httpDownloadStart(opts || {})
+})
 ipcMain.on('http-relink', (e, { id, url } = {}) => httpRelink(id, url))
 
 let statusInterval = null
 let lastQbList = []
+let gameMode = false
+
+function syncGameMode() {
+  const active = playtime.runningGames().length > 0
+  if (active === gameMode) return
+  gameMode = active
+  // Дополнительным окнам нужен только флаг, без данных игры и событий сохранений.
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send('game-activity', active)
+  }
+  if (!active) {
+    kickStatusPolling()
+    updater.resumeScheduledCheck()
+  }
+}
+
+function backgroundGame() {
+  return gameMode && (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused())
+}
 
 // Объединённый список загрузок: HTTP (Direct/Pixeldrain) + торренты qBittorrent
 async function broadcastDownloads() {
@@ -401,7 +492,7 @@ function statusPollDelay() {
   const visible = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized()
   const active = lastQbList.some((t) => t.status === 'downloading' || t.status === 'moving') ||
     httpList().some((d) => d.status === 'downloading')
-  if (!visible) return 15000
+  if (!visible || backgroundGame()) return 15000
   return active ? 2000 : 6000
 }
 
@@ -414,8 +505,9 @@ function kickStatusPolling() {
 }
 
 function startStatusPolling() {
-  if (statusInterval) return
+  if (statusTick) return
   const tick = statusTick = async () => {
+    statusInterval = null // пока идёт запрос, focus/restore не запустят второй цикл
     try {
       lastQbList = await qbGetTorrents()
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -714,14 +806,7 @@ function startHttpRequest(id) {
         rec.downloaded += chunk.length
         rec.retries = 0
         rec.relinks = 0
-        const now = Date.now()
-        if (now - rec.lastTime >= 700) {
-          rec.downloadSpeed = Math.round(((rec.downloaded - rec.lastBytes) * 1000) / (now - rec.lastTime))
-          rec.lastBytes = rec.downloaded
-          rec.lastTime = now
-          rec.eta = rec.downloadSpeed > 0 ? Math.round((rec.totalSize - rec.downloaded) / rec.downloadSpeed) : 0
-          broadcastDownloads()
-        }
+        trackProgress(rec)
       })
       // Обрыв посреди файла: req.on('error') тут уже не срабатывает, а pipe не закрывает
       // файл сам — без этого загрузка навсегда зависала в статусе «Загрузка»
@@ -884,11 +969,12 @@ function httpTargetPath(id, fileName) {
 
 function trackProgress(rec) {
   const now = Date.now()
-  if (now - rec.lastTime < 700) return
+  const elapsed = now - rec.lastTime
+  if (elapsed < 700 || (elapsed < 4000 && backgroundGame())) return
   rec.downloadSpeed = Math.round(((rec.downloaded - rec.lastBytes) * 1000) / (now - rec.lastTime))
   rec.lastBytes = rec.downloaded
   rec.lastTime = now
-  rec.eta = rec.downloadSpeed > 0 ? Math.round((rec.totalSize - rec.downloaded) / rec.downloadSpeed) : 0
+  rec.eta = rec.downloadSpeed > 0 && rec.totalSize > 0 ? Math.round((rec.totalSize - rec.downloaded) / rec.downloadSpeed) : 0
   broadcastDownloads()
 }
 
@@ -1132,19 +1218,38 @@ import playtime from './process-watcher.cjs'
 import gameExitLog from './gameExitLog.cjs'
 import gameCrash from './gameCrash.cjs'
 import repackExtras from './repackExtras.cjs'
+import fixRepair from './fixRepair.cjs'
 import missingDlls from './missingDlls.cjs'
+import japanLocale from './japanLocale.cjs'
 import gogSavePaths from './gogSavePaths.cjs'
 import torrentInPlace from './torrentInPlace.cjs'
 import translator from './translator/index.cjs'
 const {
   detectInstall, extractArchive, hoistGameRoot, findInstallerIn, isProtectedPath, isInside, samePath,
   freeSpace, pathSize, sameVolume, formatSize, rankGameExecutable, findGameRootFromExe,
-  sanitizeName, uniqueDest, moveFolder, getGamesDir, loadRegistry, registerGame,
+  sanitizeName, gameFolderName, uniqueDest, moveFolder, getGamesDir, loadRegistry, registerGame,
   removeGameEntry, launchInstalledGame, launchInstaller, waitProcessExit, unblockFolder,
   extractNestedArchives, detectInstallerType, runInstallerSilently, ISO_FILE_RE, mountIso, dismountIso,
   createDesktopShortcut, loadAppPaths, saveAppPaths, getBundled7z,
   folderOnDrive, migrateCustomPaths, rememberOldGamesDir, legacyDirs, wizardDirArgs, gameNameVariants, defaultWizardDirs,
 } = installerModule
+
+// Свободное место перед загрузкой: куда скачается раздача и куда встанет игра. Рендерер
+// по размеру раздачи и требованиям игры прикидывает, хватит ли места на всё сразу:
+// во время установки на диске лежат и раздача, и распакованная игра. Раньше нехватку
+// замечали только после загрузки, перед установкой — часы скачивания впустую.
+ipcMain.handle('disk-space-plan', (_e, kind) => {
+  const downloadDir = kind === 'torrent' ? downloadDirOrDefault() : httpDirOrDefault()
+  const gamesDir = getGamesDir()
+  const drive = (p) => path.parse(path.resolve(p)).root.replace(/\\$/, '')
+  return {
+    downloadDrive: drive(downloadDir),
+    gamesDrive: drive(gamesDir),
+    downloadFree: freeSpace(downloadDir),
+    gamesFree: freeSpace(gamesDir),
+    sameVolume: sameVolume(downloadDir, gamesDir),
+  }
+})
 
 // Папки загрузок: их саму целиком лаунчер не удаляет никогда
 const protectedDownloadDirs = () => [
@@ -1347,6 +1452,8 @@ async function installGameImpl(gameId, opts = {}) {
   if (!det) return { error: 'Не удалось определить содержимое загрузки' }
 
   const baseName = sanitizeName(baseNameHint || gameId)
+  // папка на диске — латиницей, название игры (baseName) не меняется
+  const folderName = gameFolderName(baseName)
   const gamesDir = getGamesDir()
 
   // Финализация: находим exe (ранжирование как в Hydra), корень игры — на верхний уровень, регистрируем
@@ -1361,6 +1468,13 @@ async function installGameImpl(gameId, opts = {}) {
     // Распакованная игра намного меньше скачанного — значит, распаковали не то (например, кряк
     // рядом с готовой игрой). Скачанные файлы тогда не удаляем: их можно установить заново.
     let keepDownload = false
+    // раздачи «по сети»: архив из папки Fix Repair по инструкции раздачи распаковывается в папку
+    // игры с заменой файлов — делаем это сами; не получилось — раздачу не удаляем, фикс можно
+    // поставить вручную
+    if (exePath) {
+      const fix = await fixRepair.applyFixRepair({ installPath: dest, exePath, roots: [contentPath, dest] })
+      if (fix.failed.length) keepDownload = true
+    }
     // кряк отдельно в раздаче (папка Crack\ рядом с игрой) — ставим; несколько — спросим игрока
     const crack = exePath ? await resolveCrack(dest, [dest, contentPath]) : null
     if (crack?.status === 'choose') keepDownload = true
@@ -1421,7 +1535,7 @@ async function installGameImpl(gameId, opts = {}) {
     let installer = installerPath
     // Установщик распакован в папку игр под именем игры: освобождаем это имя для самой игры
     if (samePath(path.dirname(source), gamesDir) && isInside(installer, source)) {
-      const moved = uniqueDest(path.join(gamesDir, `.setup-${baseName}`))
+      const moved = uniqueDest(path.join(gamesDir, `.setup-${folderName}`))
       try {
         await fs.promises.rename(source, moved)
         installer = path.join(moved, path.relative(source, installer))
@@ -1431,7 +1545,7 @@ async function installGameImpl(gameId, opts = {}) {
     // Установщики репаков распаковывают сжатые данные: места нужно заметно больше их размера
     const noSpace = await checkFreeSpace(source, gamesDir, 2)
     if (noSpace) return { error: noSpace }
-    const target = uniqueDest(path.join(gamesDir, baseName))
+    const target = uniqueDest(path.join(gamesDir, folderName))
 
     // awaitingAdmin: установщик ждёт подтверждения прав администратора (UAC) — с телефона его не
     // подтвердить, телефон показывает «нужен человек за ПК»; снимается, когда установщик запустился
@@ -1500,7 +1614,7 @@ async function installGameImpl(gameId, opts = {}) {
       if (silent?.fallback) { installerPath = silent.fallback; sourcePath = silent.source }
     }
     // Мастеру подставляем папку игр лаунчера: там лаунчер сам найдёт игру после установки
-    const expectedDir = uniqueDest(path.join(gamesDir, baseName))
+    const expectedDir = uniqueDest(path.join(gamesDir, folderName))
     const { launchRes, noDir } = await startWizard(gameId, installerPath, expectedDir)
     if (launchRes?.error) return { error: 'Не удалось запустить установщик: ' + launchRes.error }
     registerGame({
@@ -1541,7 +1655,7 @@ async function installGameImpl(gameId, opts = {}) {
     if (rankGameExecutable(drive, baseName)) {
       const noSpace = await checkFreeSpace(isoPath, gamesDir, 1)
       if (noSpace) { await releaseMountedIso(gameId); return { error: noSpace } }
-      const target = uniqueDest(path.join(gamesDir, baseName))
+      const target = uniqueDest(path.join(gamesDir, folderName))
       try {
         await fs.promises.cp(drive, target, { recursive: true })
       } catch (err) {
@@ -1568,7 +1682,7 @@ async function installGameImpl(gameId, opts = {}) {
   if (det.kind === 'archive') {
     const noSpace = await checkFreeSpace(det.archivePath, gamesDir, 1)
     if (noSpace) return { error: noSpace }
-    dest = uniqueDest(path.join(gamesDir, baseName))
+    dest = uniqueDest(path.join(gamesDir, folderName))
     sendInstallProgress({ gameId, phase: 'install', percent: 0 })
     const isIso = ISO_FILE_RE.test(det.archivePath)
     try {
@@ -1636,7 +1750,7 @@ async function installGameImpl(gameId, opts = {}) {
   sendInstallProgress({ gameId, phase: 'install', percent: -1 })
   if (det.singleFile) {
     // одиночный exe: создаём папку с именем торрента и переносим только сам файл
-    dest = uniqueDest(path.join(gamesDir, baseName))
+    dest = uniqueDest(path.join(gamesDir, folderName))
     await fs.promises.mkdir(dest, { recursive: true })
     const target = path.join(dest, path.basename(det.singleFile))
     try {
@@ -1646,7 +1760,7 @@ async function installGameImpl(gameId, opts = {}) {
       await fs.promises.rm(det.singleFile, { force: true }).catch(() => {})
     }
   } else {
-    dest = await moveFolder(det.gameFolder, gamesDir, baseName)
+    dest = await moveFolder(det.gameFolder, gamesDir, folderName)
   }
   const entry = await finalizeInstall(dest, 'portable')
   return { ok: true, kind: 'portable', installPath: dest, exePath: entry.exePath }
@@ -1926,7 +2040,19 @@ ipcMain.handle('running-games', () => playtime.runningGames())
 ipcMain.handle('installed-games', () => {
   adoptWizardInstalls()
   locatePendingNoDirWizards()
-  return loadRegistry()
+  const hints = japanLocale.loadHints()
+  return loadRegistry().map((g) => (japanLocale.supported(g) ? { ...g, japanLocaleOn: japanLocale.wants(g, hints) } : g))
+})
+// Японская локаль: подсказка из описания раздачи для уже установленной игры и выбор игрока
+ipcMain.handle('japan-locale-hint', (e, catalogId, needs) => { japanLocale.rememberHint(catalogId, needs, { onlyNew: true }) })
+ipcMain.handle('japan-locale-set', async (e, id, on) => {
+  const entry = loadRegistry().find((g) => g.id === id)
+  if (!entry || !japanLocale.supported(entry)) return { error: 'Игра не установлена' }
+  const next = { ...entry, japanLocale: on === true }
+  registerGame(next)
+  // ярлык запускает игру в обход лаунчера — обновляем и его
+  if (installerModule.hasDesktopShortcut(entry.name)) await createDesktopShortcut(entry.name, entry.exePath, await japanLocale.shortcutTarget(next))
+  return { ok: true, on: next.japanLocale }
 })
 ipcMain.handle('launch-game', async (e, id, opts = {}) => {
   let entry = loadRegistry().find(g => g.id === id)
@@ -1963,7 +2089,20 @@ ipcMain.handle('launch-game', async (e, id, opts = {}) => {
   if (entry?.installPath) {
     try { gogSavePaths.ensureGogSavePaths(entry.installPath) } catch { /* не мешаем запуску */ }
   }
-  const res = await launchInstalledGame(entry)
+  let res = null
+  if (entry && japanLocale.wants(entry) && fs.existsSync(entry.exePath)) {
+    res = await japanLocale.launch(entry.exePath)
+    if (res.cancelled) return { error: 'Запуск отменён: игре нужны права администратора' }
+    if (!res.ok) {
+      console.warn('[Launch] японская локаль не сработала, обычный запуск:', res.error)
+      showLauncherToast({
+        kind: 'game', title: 'Японская локаль не сработала', icon: '', payload: null,
+        body: `«${installerModule.gameDisplayName(entry)}» запущена как обычно. Возможно, антивирус удалил файлы локали`,
+      })
+      res = null
+    }
+  }
+  if (!res) res = await launchInstalledGame(entry)
   if (res?.ok && entry) startGameSession(entry, { viaButton: true })
   return res
 })
@@ -2070,11 +2209,13 @@ function startGameSession(entry, { viaButton = false } = {}) {
     // игра закрылась — сообщим рендереру (сброс статуса «Играет в …» + отчёт сессии)
     try { mainWindow?.webContents.send('game-state', { running: false, name: installerModule.gameDisplayName(entry), id: entry.id, catalogId: entry.catalogId || 0 }) } catch {}
     onGameExited(entry)
+    syncGameMode()
     // запуск из лаунчера, а игра почти сразу закрылась — объясняем игроку, а не молчим
     if (viaButton) void reportGameExit(entry, startedAt)
   })
   // запущена — статус «Играет в …» для друзей + начало отсчёта сессии
   try { mainWindow?.webContents.send('game-state', { running: true, name: installerModule.gameDisplayName(entry), id: entry.id, catalogId: entry.catalogId || 0 }) } catch {}
+  syncGameMode()
   onGameStarted(entry)
 }
 
@@ -2082,26 +2223,21 @@ function startGameSession(entry, { viaButton = false } = {}) {
 // смотрим список процессов и, если там exe установленной игры, считаем время и статус «В игре»
 // так же, как после кнопки «Играть».
 const EXTERNAL_GAME_SCAN_MS = 30_000
-let externalScanBusy = false
-async function scanExternalGameLaunches() {
-  if (externalScanBusy) return
-  const games = loadRegistry().filter((g) => g.exePath && !playtime.isTracked(g.id))
+async function scanExternalGameLaunches(registry, snapshot) {
+  const games = registry.filter((g) => g.exePath && !playtime.isTracked(g.id))
   if (games.length === 0) return
-  externalScanBusy = true
   try {
     // дешёвая проверка по именам exe (tasklist); PowerShell с путями — только если exe игры запущен
-    const names = await playtime.listProcessNames()
+    const names = await snapshot.names()
     if (names && !games.some((g) => names.has(path.basename(String(g.exePath)).toLowerCase()))) return
-    const procs = await playtime.listProcesses()
+    const procs = await snapshot.paths()
     for (const g of games) {
       if (procs.some((p) => playtime.isGameProcess(p, g))) {
         console.log('[Playtime] игра запущена не из лаунчера:', g.name)
         startGameSession(g)
       }
     }
-  } catch { /* список процессов недоступен — попробуем в следующий раз */ } finally {
-    externalScanBusy = false
-  }
+  } catch { /* список процессов недоступен — попробуем в следующий раз */ }
 }
 // ==========================================================
 
@@ -2252,6 +2388,10 @@ async function checkInstalledCracks() {
 }
 
 // --- Облачные сохранения (логика «когда и что синхронизировать» — в рендерере, src/api/cloudSaves.ts) ---
+// состояние облачных сохранений на этом ПК (файл в userData, до 0.2.29 — localStorage)
+cloudSaveState.registerIpc(ipcMain)
+// данные об этом ПК, которые раньше лежали в localStorage (обновления игр, автоустановка, заметки оверлея)
+deviceStore.registerIpc(ipcMain)
 ipcMain.handle('cloud-saves-locate', (e, opts) => cloudSaves.locate(app, opts || {}))
 ipcMain.handle('cloud-saves-pack', async (e, args) => {
   // args: путь папки (старый вызов) или { dirs, gameDir }
@@ -2360,10 +2500,10 @@ ipcMain.handle('set-game-exe', (e, id, exePath) => {
   sendInstallProgress({ gameId: id, catalogId: entry.catalogId, phase: 'done', percent: 100 })
   return { ok: true, entry }
 })
-ipcMain.handle('create-shortcut', (e, id) => {
+ipcMain.handle('create-shortcut', async (e, id) => {
   const entry = loadRegistry().find(g => g.id === id)
   if (!entry?.exePath) return { error: 'Игра не установлена' }
-  return createDesktopShortcut(entry.name, entry.exePath)
+  return createDesktopShortcut(entry.name, entry.exePath, await japanLocale.shortcutTarget(entry))
 })
 // Можно ли стереть папку игры. Раньше удалялась любая installPath: для игры со своим установщиком
 // это папка выбранного exe — например, Рабочий стол целиком.
@@ -2391,7 +2531,7 @@ ipcMain.handle('install-reinstall-wizard', async (e, id) => {
   }
   // В мастере подставляем папку игр лаунчера: там лаунчер найдёт игру сам и при удалении сотрёт её
   // целиком (репаки по умолчанию предлагают Program Files или папку Steam)
-  const suggestedDir = uniqueDest(path.join(getGamesDir(), sanitizeName(entry.name) || 'Game'))
+  const suggestedDir = uniqueDest(path.join(getGamesDir(), gameFolderName(entry.name)))
   const { launchRes, noDir } = await startWizard(id, entry.setupPath, suggestedDir)
   if (launchRes?.error) return { error: 'Не удалось запустить установщик: ' + launchRes.error }
   const { crackMissing: _c, silent: _s, managed: _m, crackOptions: _o, wizardNoDir: _w, ...rest } = entry
@@ -2415,13 +2555,14 @@ ipcMain.handle('install-from-setup', async (e, id) => {
   const catalogId = entry.catalogId || 0
   const gamesDir = getGamesDir()
   const name = sanitizeName(entry.title || entry.name) || 'Game'
+  const folderName = gameFolderName(name)
   const source = entry.sourcePath || path.dirname(entry.setupPath)
   try {
     const type = detectInstallerType(entry.setupPath)
     if (type) {
       const noSpace = await checkFreeSpace(source, gamesDir, 2)
       if (noSpace) return { error: noSpace }
-      const target = uniqueDest(path.join(gamesDir, name))
+      const target = uniqueDest(path.join(gamesDir, folderName))
       sendInstallProgress({ gameId: id, catalogId, phase: 'install', percent: -1, silent: true })
       const sizeTimer = setInterval(async () => {
         sendInstallProgress({ gameId: id, catalogId, phase: 'install', percent: -1, silent: true, bytes: await pathSize(target) })
@@ -2454,7 +2595,7 @@ ipcMain.handle('install-from-setup', async (e, id) => {
       if (isInside(target, gamesDir)) await fs.promises.rm(target, { recursive: true, force: true }).catch(() => {})
     }
     // мастер установщика: папку игр подставляем, лаунчер найдёт игру сам
-    const suggestedDir = uniqueDest(path.join(gamesDir, name))
+    const suggestedDir = uniqueDest(path.join(gamesDir, folderName))
     const { launchRes, noDir } = await startWizard(id, entry.setupPath, suggestedDir)
     if (launchRes?.error) {
       sendInstallProgress({ gameId: id, catalogId, phase: 'idle', percent: -1 })
@@ -2814,8 +2955,16 @@ app.whenReady().then(() => {
   // после установки или обновления — вернуть пропавшие ярлыки на рабочем столе и в «Пуске»
   setTimeout(() => { try { shortcuts.ensureShortcuts() } catch (err) { console.warn('[Shortcuts]', err?.message || err) } }, 5_000)
   // игры, запущенные ярлыком или из папки, тоже учитываются (scanExternalGameLaunches)
-  setTimeout(() => { void scanExternalGameLaunches() }, 15_000)
-  setInterval(() => { void scanExternalGameLaunches() }, EXTERNAL_GAME_SCAN_MS)
+  playtime.startMonitoring(scanExternalGameLaunches, EXTERNAL_GAME_SCAN_MS)
+  // Только по запросу: локальная диагностика без путей и названий игр.
+  if (process.argv.includes('--lustre-metrics')) {
+    setInterval(() => {
+      const processes = app.getAppMetrics().map(({ pid, type, cpu, memory }) => ({
+        pid, type, cpuPercent: cpu.percentCPUUsage, workingSetMiB: Math.round(memory.workingSetSize / 1024),
+      }))
+      console.info('[Lustre metrics]', JSON.stringify({ time: Date.now(), games: playtime.runningGames().length, processes }))
+    }, 15000).unref()
+  }
   // Время в игре: начисляет process-watcher (не больше минуты за проверку), окно лишь отправляет его на сервер.
   // Так сон ПК, несколько игр сразу и перезагрузка окна больше не искажают счёт.
   playtime.onPlaytime((tickInfo) => {
@@ -2880,6 +3029,7 @@ app.whenReady().then(() => {
   if (initialDeepLink) handleDeepLink(initialDeepLink)
   // Горячие клавиши оверлея регистрируются только на время игры (syncOverlayHotkeys):
   // постоянный глобальный перехват отбирал сочетание у всех остальных программ.
+  app.on('browser-window-focus', (_, win) => { if (gameMode && win === mainWindow) kickStatusPolling() })
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 

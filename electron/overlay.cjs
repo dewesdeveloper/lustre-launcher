@@ -251,6 +251,10 @@ function showLauncherToast(toast) {
   return true
 }
 
+// Показ окна уведомлений после отрисовки карточки (сигнал overlay-toasts-painted)
+let toastReveal = null
+let toastRevealTimer = null
+
 function deliverToast(pos, toast) {
   clearTimeout(toastIdleTimer)
   const w = ensureToastWindow()
@@ -258,9 +262,22 @@ function deliverToast(pos, toast) {
   const deliver = () => {
     if (!overlayToastWindow || overlayToastWindow.isDestroyed()) return
     overlayToastWindow.webContents.send('overlay-toast', { id: Date.now() + Math.random(), ...toast })
-    if (!overlayToastWindow.isVisible()) overlayToastWindow.showInactive()
-    raiseWindow(overlayToastWindow)
+    if (overlayToastWindow.isVisible()) { raiseWindow(overlayToastWindow); return }
+    // Скрытое окно показываем невидимым и проявляем, когда страница нарисовала карточку:
+    // иначе Windows на мгновение показывает его пустым чёрным прямоугольником.
+    // Ждать отрисовки до показа нельзя — у скрытого окна Chromium кадры не рисует.
+    const win = overlayToastWindow
+    clearTimeout(toastRevealTimer)
+    win.setOpacity(0)
+    win.showInactive()
+    raiseWindow(win)
     keepOnTopWhilePlaying()
+    toastReveal = () => {
+      clearTimeout(toastRevealTimer)
+      toastReveal = null
+      if (!win.isDestroyed()) win.setOpacity(1)
+    }
+    toastRevealTimer = setTimeout(() => toastReveal?.(), 400) // сигнал не пришёл — проявить всё равно
   }
   if (w.webContents.isLoading()) w.webContents.once('did-finish-load', deliver)
   else deliver()
@@ -321,6 +338,7 @@ function insideScreenshots(p) {
 }
 
 function onGameStarted(entry) {
+  if (process.argv.includes('--lustre-no-overlay')) return
   currentGame = { id: entry.id, name: gameDisplayName(entry), catalogId: entry.catalogId || 0, startedAt: Date.now(), playtimeMs: entry.playtimeMs || 0 }
   syncOverlayHotkeys()
   const prefs = loadOverlayPrefs()
@@ -506,6 +524,9 @@ function registerIpc(ipcMain) {
     const dir = screenshotsDir(currentGame?.name)
     try { fs.mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
     void shell.openPath(dir)
+  })
+  ipcMain.on('overlay-toasts-painted', (e) => {
+    if (overlayToastWindow && !overlayToastWindow.isDestroyed() && e.sender === overlayToastWindow.webContents) toastReveal?.()
   })
   ipcMain.on('overlay-toasts-empty', () => {
     if (overlayToastWindow && !overlayToastWindow.isDestroyed()) {

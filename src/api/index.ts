@@ -1,4 +1,5 @@
-import axios from "axios";
+import { readSession, saveSession, sessionInfo } from './sessionToken';
+import axios, { AxiosError } from "axios";
 import { getCachedDeviceInfo } from "../utils/deviceInfo";
 import { API_URL } from "./config";
 import { invalidateWhere } from "../utils/resourceCache";
@@ -20,13 +21,16 @@ const api = axios.create({
 const REQUEST_TIMEOUT_MS = 20_000;
 
 api.interceptors.request.use((config) => {
+    if (config.baseURL !== API_URL || !/^\/(?![\/\\])/.test(config.url ?? '') || /[\r\n\t]/.test(config.url ?? '')) {
+        throw new Error('Expected a local API path');
+    }
     // только чтение: мутации (импорт игр, автоперевод, оплата) бывают долгими
     if (!config.timeout && (config.method || 'get').toLowerCase() === 'get') config.timeout = REQUEST_TIMEOUT_MS;
     // вход, регистрация, коды: короткие запросы (регистрация с письмом — около 2 с); без тайм-аута
     // при оборванном соединении кнопка крутилась бесконечно вместо «нет связи с сервером»
     if (!config.timeout && /^\/?auth\//.test(config.url || '')) config.timeout = AUTH_TIMEOUT_MS;
 
-    const token = localStorage.getItem('token');
+    const token = readSession();
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
     }
@@ -38,6 +42,19 @@ api.interceptors.request.use((config) => {
         config.headers['X-Device-Platform'] = device.platform;
     }
 
+    const native = (window as any).electron?.authSession;
+    if (native && /^\/auth\/(?:login|verify-email|confirm-login|confirm-totp|login-approval-status|resend-code|refresh|logout|change-password|trusted-devices-revoke-others|trusted-devices|trusted-device-status|trusted-device-revoke|trust-device-start|confirm-trust|oauth\/(?:start\/[^?]+|link\/[^?]+|result))(?:\?|$)/.test(config.url || '')) {
+        config.adapter = async cfg => {
+            const device = Object.fromEntries(['X-Device-Id','X-Device-Name','X-Device-Platform'].map(k => [k, cfg.headers.get(k)]));
+            const result = await native.request({
+                href: api.getUri(cfg), method: cfg.method?.toUpperCase(), body: cfg.data,
+                device, ref: token, timeout: cfg.timeout,
+            });
+            const response = { ...result, statusText: '', headers: {}, config: cfg };
+            if (result.status >= 400) throw new AxiosError('Auth request failed', undefined, cfg, undefined, response);
+            return response;
+        };
+    }
     return config;
 })
 
@@ -56,8 +73,8 @@ api.interceptors.response.use((response) => {
         // продление тоже отказывало, и лаунчер выбрасывал из аккаунта.
         // Сохраняем только наш сессионный JWT (в нём есть user_id).
         const url = response.config?.url || '';
-        if (!url.startsWith('/calls/token') && isSessionJwt(issued)) {
-            localStorage.setItem('token', issued);
+        if (url.startsWith('/auth/') && isSessionJwt(issued)) {
+            saveSession(issued);
         }
     }
 
@@ -98,7 +115,7 @@ api.interceptors.response.use((response) => {
         const outcome = await refreshSessionOutcome();
         if (outcome === 'ok') {
             config.headers = config.headers || {};
-            const token = localStorage.getItem('token');
+            const token = readSession();
             if (token) config.headers.Authorization = `Bearer ${token}`;
             return api(config);
         }
@@ -138,7 +155,7 @@ export function refreshSessionOutcome(): Promise<RefreshOutcome> {
     if (!refreshing) {
         refreshing = api
             .post('/auth/refresh', { device_tokens: allDeviceTokens() }, { _retriedAfterRefresh: true } as any)
-            .then((res): RefreshOutcome => (res.data?.token ? 'ok' : 'unavailable')) // токен сохраняет перехватчик
+            .then((res): RefreshOutcome => ((res.data?.session_ready || res.data?.token) ? 'ok' : 'unavailable')) // токен сохраняет перехватчик
             .catch((err): RefreshOutcome => (err?.response?.status === 401 ? 'denied' : 'unavailable'))
             .finally(() => { refreshing = null; });
     }
@@ -151,7 +168,9 @@ export function refreshSession(): Promise<boolean> {
 
 /** Срок действия текущего токена (мс от эпохи) из его payload, без проверки подписи. */
 function tokenExpiry(): number | null {
-    const token = localStorage.getItem('token');
+    const info = sessionInfo();
+    if (info !== undefined) return info?.exp ?? null;
+    const token = readSession();
     const payload = token?.split('.')[1];
     if (!payload) return null;
     try {

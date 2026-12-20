@@ -11,6 +11,9 @@ export const modeLabels: Record<string, string> = {
 
 export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'relevance', label: 'По релевантности' },
+  { value: 'best', label: 'Лучшие' },
+  { value: 'trending', label: 'Популярное сейчас' },
+  { value: 'gems', label: 'Скрытые жемчужины' },
   { value: 'title-asc', label: 'А → Я' },
   { value: 'title-desc', label: 'Я → А' },
   { value: 'date-new', label: 'Дата выхода (сначала новые)' },
@@ -18,6 +21,15 @@ export const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'added-new', label: 'Добавлено (сначала новые)' },
   { value: 'added-old', label: 'Добавлено (сначала старые)' },
 ];
+
+/** Сортировка каталога по умолчанию */
+export const DEFAULT_SORT: SortKey = 'best';
+
+/**
+ * Место игры для сортировок (сервер, game_scores): rank = [лучшие ×1000, популярное сейчас ×10,
+ * жемчужины ×1000]. Пока оценок нет (новая игра, первый сбор после выкладки) — нули.
+ */
+export const gameRank = (g: { rank?: number[] }, i: 0 | 1 | 2): number => g.rank?.[i] ?? 0;
 
 export const AGE_RATINGS = ['3+', '7+', '10+', '12+', '16+', '18+'];
 

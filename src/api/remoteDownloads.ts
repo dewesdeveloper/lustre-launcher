@@ -1,6 +1,7 @@
 import { onChatEvent, sendWS } from './chat';
 import { nativeNotify } from '../utils/nativeNotify';
 import type { Download } from '../pages/market/types';
+import { deviceStorage } from '../utils/deviceStorage';
 
 // Загрузки на ПК с телефона: лаунчер присылает серверу снимок своих загрузок (downloads.state),
 // телефон видит прогресс и может поставить скачанную игру, приостановить или продолжить загрузку.
@@ -14,18 +15,18 @@ const MIN_INTERVAL = 3000;
 
 /** Управление загрузками с телефона (по умолчанию включено) */
 export function isRemoteDownloadsEnabled(): boolean {
-  try { return localStorage.getItem(ENABLED_KEY) !== '0'; } catch { return true; }
+  try { return deviceStorage.getItem(ENABLED_KEY) !== '0'; } catch { return true; }
 }
 export function setRemoteDownloadsEnabled(on: boolean) {
-  try { localStorage.setItem(ENABLED_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  try { deviceStorage.setItem(ENABLED_KEY, on ? '1' : '0'); } catch { /* ignore */ }
   window.dispatchEvent(new Event('lustre-remote-downloads'));
 }
 /** Ставить любую загрузку сразу, как докачается (по умолчанию выключено) */
 export function isAutoInstallAll(): boolean {
-  try { return localStorage.getItem(AUTO_ALL_KEY) === '1'; } catch { return false; }
+  try { return deviceStorage.getItem(AUTO_ALL_KEY) === '1'; } catch { return false; }
 }
 export function setAutoInstallAll(on: boolean) {
-  try { localStorage.setItem(AUTO_ALL_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+  try { deviceStorage.setItem(AUTO_ALL_KEY, on ? '1' : '0'); } catch { /* ignore */ }
 }
 
 /** Почему установке нужен человек за компьютером */

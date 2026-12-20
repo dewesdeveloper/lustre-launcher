@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { applyFxLevel, FX_CHANGED_EVENT, FX_LEVEL_KEY, getFxLevel, playUi } from '../utils/uiFx';
+import { setFrameCap } from '../utils/fxDriver';
 
 /**
  * Глобальные интерактивные эффекты лаунчера (стили — src/fx.css):
@@ -17,39 +18,32 @@ const REVEAL_SELECTOR = '.tl-sec, [data-reveal]';
 const SOUND_HOVER_SELECTOR = '.tl-btn, .tl-tab, .tl-gcard, .tl-preset, .hero-thumb, nav a, nav button';
 const SOUND_CLICK_SELECTOR = 'button, a, [role="link"], [role="button"], .tl-tab, .tl-gcard, label';
 
+const decorPaused = () => document.documentElement.matches('.fx-paused, [data-game-active]');
 const motionOff = () =>
+  decorPaused() ||
   document.documentElement.classList.contains('simple-mode') ||
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-  getFxLevel() === 'min';
+  document.documentElement.dataset.fxLevel === 'min';
 
 export default function MotionFX() {
+  const [trail, setTrail] = useState(() => getFxLevel() === 'max');
+
   // ---- уровень эффектов: атрибут на <html>, синхронно между окнами ----
+  // Старый драйвер доступен для сравнения в тестовой сборке.
   useEffect(() => {
-    applyFxLevel();
-    const onStorage = (e: StorageEvent) => { if (e.key === FX_LEVEL_KEY) applyFxLevel(); };
+    const apply = () => {
+      applyFxLevel();
+      setTrail(getFxLevel() === 'max');
+      setFrameCap(import.meta.env.VITE_LEGACY_FX_DRIVER === '1' && getFxLevel() !== 'max');
+    };
+    apply();
+    const onStorage = (e: StorageEvent) => { if (e.key === FX_LEVEL_KEY) apply(); };
     window.addEventListener('storage', onStorage);
-    window.addEventListener(FX_CHANGED_EVENT, applyFxLevel);
+    window.addEventListener(FX_CHANGED_EVENT, apply);
     return () => {
       window.removeEventListener('storage', onStorage);
-      window.removeEventListener(FX_CHANGED_EVENT, applyFxLevel);
-    };
-  }, []);
-
-  // ---- пауза декора, пока окно не в фокусе: игра или другое окно получают весь GPU ----
-  useEffect(() => {
-    const root = document.documentElement;
-    const sync = () => {
-      root.classList.toggle('fx-paused', document.visibilityState !== 'visible' || !document.hasFocus());
-    };
-    sync();
-    window.addEventListener('focus', sync);
-    window.addEventListener('blur', sync);
-    document.addEventListener('visibilitychange', sync);
-    return () => {
-      window.removeEventListener('focus', sync);
-      window.removeEventListener('blur', sync);
-      document.removeEventListener('visibilitychange', sync);
-      root.classList.remove('fx-paused');
+      window.removeEventListener(FX_CHANGED_EVENT, apply);
+      setFrameCap(false);
     };
   }, []);
 
@@ -78,6 +72,8 @@ export default function MotionFX() {
     let hovered: Element | null = null;
     const onOver = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
+      // у Big Picture свои звуки (pages/bigpicture/sounds.ts)
+      if ((e.target as Element | null)?.closest?.('.bp-root')) return;
       const el = (e.target as Element | null)?.closest?.(SOUND_HOVER_SELECTOR) || null;
       if (el === hovered) return;
       hovered = el;
@@ -86,6 +82,7 @@ export default function MotionFX() {
     const onClick = (e: MouseEvent) => {
       const t = e.target as Element | null;
       if (!t?.closest) return;
+      if (t.closest('.bp-root')) return;
       if (t.closest('input[type="checkbox"], .tl-sw2, .neo-toggle')) { playUi('toggle'); return; }
       const el = t.closest(SOUND_CLICK_SELECTOR) as HTMLButtonElement | null;
       if (el && !el.disabled) playUi('click');
@@ -100,6 +97,7 @@ export default function MotionFX() {
 
   // ---- неоновый след за курсором (только уровень «Максимум») ----
   useEffect(() => {
+    if (!trail) return;
     const canvas = document.createElement('canvas');
     canvas.className = 'fx-trail';
     canvas.setAttribute('aria-hidden', 'true');
@@ -109,21 +107,46 @@ export default function MotionFX() {
     let raf = 0;
     let color = '#ff2d8f';
 
+    // Рисуем и очищаем только прямоугольник следа. После простоя
+    // освобождаем пиксельный буфер, сохраняя элемент и обработчики.
+    let releaseTimer: number | undefined;
+    let dirty: [number, number, number, number] | undefined;
+    const release = () => {
+      window.clearTimeout(releaseTimer);
+      releaseTimer = undefined;
+      pts.length = 0;
+      dirty = undefined;
+      canvas.width = canvas.height = 0;
+    };
     const resize = () => {
+      dirty = undefined;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = window.innerWidth * dpr;
       canvas.height = window.innerHeight * dpr;
       c?.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-    resize();
+    release();
 
     const draw = () => {
       raf = 0;
       if (!c) return;
+      if (decorPaused()) {
+        release();
+        return;
+      }
       const now = performance.now();
       while (pts.length && now - pts[0].t > 260) pts.shift();
-      c.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (dirty) c.clearRect(...dirty);
+      dirty = undefined;
       if (pts.length > 1) {
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (const p of pts) {
+          left = Math.min(left, p.x);
+          top = Math.min(top, p.y);
+          right = Math.max(right, p.x);
+          bottom = Math.max(bottom, p.y);
+        }
+        dirty = [left - 6, top - 6, right - left + 12, bottom - top + 12];
         // свечение — широкий полупрозрачный штрих под тонким (shadowBlur на канвасе дорогой)
         c.lineCap = 'round';
         c.strokeStyle = color;
@@ -139,56 +162,69 @@ export default function MotionFX() {
           }
         }
         raf = requestAnimationFrame(draw);
-      }
+      } else releaseTimer = window.setTimeout(release, 3000);
     };
 
     const onMove = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse' || getFxLevel() !== 'max' || motionOff()) return;
+      if (e.pointerType !== 'mouse' || motionOff()) return;
+      if (releaseTimer !== undefined) {
+        window.clearTimeout(releaseTimer);
+        releaseTimer = undefined;
+      }
+      if (!canvas.width) resize();
       if (!pts.length) color = getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim() || color;
       pts.push({ x: e.clientX, y: e.clientY, t: performance.now() });
       if (!raf) raf = requestAnimationFrame(draw);
     };
     document.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('resize', resize);
+    window.addEventListener('resize', release);
+    window.addEventListener('blur', release);
     return () => {
       document.removeEventListener('pointermove', onMove);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', release);
+      window.removeEventListener('blur', release);
+      release();
       if (raf) cancelAnimationFrame(raf);
       canvas.remove();
     };
-  }, []);
+  }, [trail]);
 
   // ---- прожектор за курсором ----
   useEffect(() => {
     let raf = 0;
-    let lastEv: PointerEvent | null = null;
+    let target: HTMLElement | null = null;
     let lastEl: HTMLElement | null = null;
+    let x = 0, y = 0;
+    const reset = () => {
+      lastEl?.style.removeProperty('--mx');
+      lastEl?.style.removeProperty('--my');
+      lastEl = null;
+    };
 
     const apply = () => {
       raf = 0;
-      const e = lastEv;
-      if (!e) return;
-      const el = (e.target as Element | null)?.closest?.(SPOT_SELECTOR) as HTMLElement | null;
-      if (lastEl && lastEl !== el) {
-        lastEl.style.removeProperty('--mx');
-        lastEl.style.removeProperty('--my');
-      }
+      const el = target;
+      if (!el?.isConnected || decorPaused()) { reset(); return; }
+      const rect = el.getBoundingClientRect();
+      if (el !== lastEl) reset();
       lastEl = el;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      el.style.setProperty('--my', `${e.clientY - r.top}px`);
+      el.style.setProperty('--mx', (x - rect.left) + 'px');
+      el.style.setProperty('--my', (y - rect.top) + 'px');
     };
 
     const onMove = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse' || getFxLevel() === 'min') return;
-      lastEv = e;
+      if (e.pointerType !== 'mouse' || decorPaused() || document.documentElement.dataset.fxLevel === 'min') return;
+      target = e.target instanceof Element ? e.target.closest<HTMLElement>(SPOT_SELECTOR) : null;
+      if (!target && !lastEl) return;
+      x = e.clientX;
+      y = e.clientY;
       if (!raf) raf = requestAnimationFrame(apply);
     };
     document.addEventListener('pointermove', onMove, { passive: true });
     return () => {
       document.removeEventListener('pointermove', onMove);
       if (raf) cancelAnimationFrame(raf);
+      reset();
     };
   }, []);
 

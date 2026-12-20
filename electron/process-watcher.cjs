@@ -8,7 +8,9 @@ const TICK_MS = 15000
 // Больше этого за одну проверку не засчитываем: пропуск проверок (сон ПК, зависание) — не игра
 const MAX_TICK_DELTA_MS = 60000
 const tracked = new Map()
-let timer = null
+let scanExternal = null
+let scanEvery = 0
+let cycle = 0
 let ticking = false
 let suspended = false
 const listeners = new Set()
@@ -43,7 +45,6 @@ function track(entry, onExit) {
     last: Date.now(),
     onExit: typeof onExit === 'function' ? onExit : null,
   })
-  if (!timer) timer = setInterval(tick, TICK_MS)
 }
 
 // Подписка на начисленное время: fn({ id, catalogId, name, deltaMs }) — main.js пересылает его в окно,
@@ -66,26 +67,82 @@ function runningGames() {
   return [...tracked.values()].map((g) => ({ id: g.id, catalogId: g.catalogId || 0, name: g.name || '' }))
 }
 
-// Список процессов: "имя|путь" (путь может быть пуст — процесс повышен)
-function listProcesses() {
+// Список процессов с путями берём у одного долгоживущего PowerShell: раньше на каждую проверку
+// (раз в 15 секунд, прямо во время игры) запускался новый — ~100 МБ памяти и около секунды
+// процессора на запуск. Теперь он поднимается один раз, отвечает на запросы через stdin/stdout
+// и закрывается, если его не спрашивали PS_IDLE_MS.
+const PS_IDLE_MS = 90_000
+const PS_TIMEOUT_MS = 15_000
+const PS_END = '__LUSTRE_PS_END__'
+let psWorker = null // { child, out, waiting: resolve|null, idleTimer }
+let psQueue = Promise.resolve()
+
+function stopPsWorker() {
+  const w = psWorker
+  psWorker = null
+  if (!w) return
+  clearTimeout(w.idleTimer)
+  try { w.child.kill() } catch { /* уже закрыт */ }
+  if (w.waiting) { const done = w.waiting; w.waiting = null; done(null) }
+}
+
+function startPsWorker() {
+  const script = [
+    '$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    'while ($null -ne [Console]::In.ReadLine()) {',
+    '  $lines = Get-Process | ForEach-Object { $p = $null; try { $p = $_.Path } catch {}; "$($_.ProcessName)|$p" }',
+    `  [Console]::Out.Write(($lines -join "\`n") + "\`n${PS_END}\`n"); [Console]::Out.Flush()`,
+    '}',
+  ].join('\n')
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  const w = { child, out: '', waiting: null, idleTimer: null }
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data', (d) => {
+    w.out += d
+    const end = w.out.indexOf(PS_END)
+    if (end === -1 || !w.waiting) return
+    const text = w.out.slice(0, end)
+    w.out = w.out.slice(end + PS_END.length).replace(/^\r?\n/, '')
+    const done = w.waiting
+    w.waiting = null
+    done(text)
+  })
+  const onGone = () => { if (psWorker === w) stopPsWorker(); else if (w.waiting) { w.waiting(null); w.waiting = null } }
+  child.on('error', onGone)
+  child.on('exit', onGone)
+  child.stdin.on('error', () => { /* процесс закрылся между запросами */ })
+  return w
+}
+
+function queryPsWorker() {
   return new Promise((resolve) => {
-    const ps = [
-      '$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
-      'Get-Process | ForEach-Object { $p = $null; try { $p = $_.Path } catch {}; "$($_.ProcessName)|$p" }',
-    ].join('\n')
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    let out = ''
-    child.stdout.on('data', (d) => { out += d.toString() })
-    child.on('error', () => resolve([]))
-    child.on('exit', () => {
-      resolve(out.split(/\r?\n/).filter(Boolean).map((l) => {
-        const i = l.indexOf('|')
-        return { name: l.slice(0, i), path: l.slice(i + 1) }
-      }))
+    if (!psWorker) psWorker = startPsWorker()
+    const w = psWorker
+    clearTimeout(w.idleTimer)
+    const timer = setTimeout(() => { if (psWorker === w) stopPsWorker() }, PS_TIMEOUT_MS)
+    w.waiting = (text) => {
+      clearTimeout(timer)
+      if (psWorker === w) w.idleTimer = setTimeout(() => { if (psWorker === w) stopPsWorker() }, PS_IDLE_MS)
+      resolve(text)
+    }
+    try { w.child.stdin.write('list\n') } catch { stopPsWorker() }
+  })
+}
+
+// Список процессов: "имя|путь" (путь может быть пуст — процесс повышен). Запросы идут по одному.
+function listProcesses() {
+  const run = psQueue.then(async () => {
+    let text = await queryPsWorker()
+    if (text === null) text = await queryPsWorker() // PowerShell упал или завис — одна попытка с новым
+    return (text || '').split(/\r?\n/).filter(Boolean).map((l) => {
+      const i = l.indexOf('|')
+      return { name: l.slice(0, i), path: l.slice(i + 1) }
     })
   })
+  psQueue = run.catch(() => {})
+  return run.catch(() => [])
 }
 
 // Только имена запущенных exe — через tasklist: в десятки раз дешевле, чем запуск PowerShell
@@ -139,6 +196,7 @@ function isGameProcess(proc, entry) {
 const isTracked = (id) => tracked.has(id)
 
 function accumulate(g, now) {
+  g.checked = true
   // у каждой игры свой отсчёт: игра, начатая между проверками, не получает чужие секунды
   const deltaMs = Math.max(0, Math.min(now - g.last, MAX_TICK_DELTA_MS))
   g.last = now
@@ -161,44 +219,60 @@ function accumulate(g, now) {
   }
 }
 
-// Имя exe можно проверить дешёвым tasklist, только если оно своё у игры: не общее (Game.exe)
-// и нет другой установленной игры с тем же exe
-function nameIsUnique(g) {
-  if (isGenericExe(g.exeBase)) return false
-  try {
-    return loadRegistry().filter((x) => x.exePath && path.basename(String(x.exePath)).toLowerCase() === g.exeBase).length <= 1
-  } catch { return false }
+// Общий таймер обнаружения игр и проверки уже отслеживаемых процессов.
+function startMonitoring(scan, interval) {
+  if (scanExternal) return
+  scanExternal = scan
+  scanEvery = Math.max(1, Math.round(interval / TICK_MS))
+  setInterval(() => { void tick().catch(err => console.warn('[Playtime]', err)) }, TICK_MS)
 }
 
 async function tick() {
-  if (tracked.size === 0) {
-    clearInterval(timer)
-    timer = null
-    return
-  }
+  if (suspended) return
   // проверка может идти дольше интервала (PowerShell) — параллельная вторая дала бы двойной onExit
   if (ticking) return
   ticking = true
   try {
-    await checkTracked()
+    // Один снимок на цикл, без кеширования между запусками игр.
+    const now = Date.now()
+    const games = [...tracked.values()]
+    const discover = cycle++ % scanEvery === 0
+    if (!games.length && !discover) return
+    const registry = loadRegistry()
+    let names, paths
+    const snapshot = {
+      names: () => names ??= listProcessNames(),
+      paths: () => paths ??= listProcesses(),
+    }
+    await Promise.all([
+      games.length && checkTracked(games, now, registry, snapshot),
+      discover && scanExternal(registry, snapshot),
+    ])
   } finally {
     ticking = false
   }
 }
 
-async function checkTracked() {
-  const now = Date.now()
-  if (suspended) {
-    for (const g of tracked.values()) g.last = now
-    return
+async function checkTracked(games, now, registry, snapshot) {
+  const counts = new Map()
+  for (const entry of registry) {
+    if (!entry.exePath) continue
+    const base = path.basename(String(entry.exePath)).toLowerCase()
+    counts.set(base, (counts.get(base) || 0) + 1)
   }
   // Быстрая проверка по имени exe; список процессов с путями (PowerShell) — только если exe игры
   // не видно (игра закрылась или её держит лаунчер-обёртка из той же папки) или имя не уникально
-  const names = await listProcessNames()
-  let procs = null
-  for (const [id, g] of [...tracked]) {
-    if (g.exeBase && names?.has(g.exeBase) && nameIsUnique(g)) { accumulate(g, now); continue }
-    procs ??= await listProcesses()
+  const names = await snapshot.names()
+  for (const g of games) {
+    const id = g.id
+    if (suspended || g.last > now || tracked.get(id) !== g) continue
+    if (names?.has(g.exeBase) && !isGenericExe(g.exeBase) && counts.get(g.exeBase) === 1) {
+      accumulate(g, now)
+      continue
+    }
+    const procs = await snapshot.paths()
+    // Сбой получения списка процессов не означает завершение игры.
+    if (!procs.length || suspended || g.last > now || tracked.get(id) !== g) continue
     const running = procs.filter((p) => isGameRunning(p, g))
     if (running.length) {
       accumulate(g, now)
@@ -208,10 +282,12 @@ async function checkTracked() {
         if (exe) g.exeBase = path.basename(exe.path).toLowerCase()
       }
     } else {
+      // Первый общий тик может прийти сразу после запуска, пока загрузчик ещё создаёт процесс.
+      if (now - g.last < TICK_MS && !g.checked) continue
       tracked.delete(id)
       if (g.onExit) { try { g.onExit(id) } catch {} }
     }
   }
 }
 
-module.exports = { track, isTracked, listProcesses, listProcessNames, isGameProcess, onPlaytime, suspend, resume, runningGames, isGenericExe }
+module.exports = { startMonitoring, track, isTracked, listProcesses, listProcessNames, isGameProcess, onPlaytime, suspend, resume, runningGames, isGenericExe }

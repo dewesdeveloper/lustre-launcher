@@ -178,14 +178,6 @@ export function CoinPackagesSection({ isPro, onPaid }: { isPro: boolean; onPaid?
     dialog.alert({ title: 'Пакет оплачен', message: 'Валюта зачислена на баланс', tone: 'success' });
   };
 
-  const handleFailed = (order: PaymentOrderView) => {
-    setPaying(null);
-    dialog.alert({
-      title: 'Оплата не завершена',
-      message: order.status === 'canceled' ? 'Платёж отменён или истёк срок — можно попробовать снова.' : 'Платёж не прошёл — можно попробовать снова.',
-      tone: 'info',
-    });
-  };
 
   // запасной способ: ключ на GGSEL
   const buyKey = async (id: string, title: string) => {
@@ -329,7 +321,7 @@ export function CoinPackagesSection({ isPro, onPaid }: { isPro: boolean; onPaid?
       </div>
 
       {paying && (
-        <PaymentModal order={paying} onPaid={handlePaid} onFailed={handleFailed} onClose={() => setPaying(null)} />
+        <PaymentModal key={paying.order_id} order={paying} onPaid={handlePaid} onReplace={setPaying} onClose={() => setPaying(null)} />
       )}
     </section>
   );

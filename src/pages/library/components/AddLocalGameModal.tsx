@@ -1,39 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, FolderSearch, HardDrive, Loader2, Search, X } from 'lucide-react';
-import api from '../../../api';
+import { loadIndex, type IndexGame } from '../../../api/gameIndex';
 import { compileQuery, scoreGame } from '../../../utils/gameSearch';
 import { addLocalGame, guessTitleFromExe, pickGameExe } from '../../../utils/localGame';
 
 // «Добавить игру с ПК»: игра уже стоит на компьютере — указываем её exe, выбираем игру каталога
 // (лаунчер сам предлагает по названию папки) и добавляем в библиотеку как установленную.
 
-type IndexGame = { id: number; title: string; developer: string; publisher: string; header_image: string; is_adult: boolean; tags: string[] };
-
-let indexCache: IndexGame[] | null = null;
-async function loadIndex(): Promise<IndexGame[]> {
-  if (indexCache) return indexCache;
-  try {
-    indexCache = (await api.get<IndexGame[]>('/games/search-index')).data || [];
-  } catch { return []; }
-  return indexCache;
-}
-
 type Props = { open: boolean; onClose: () => void; onAdded: () => void };
 
 export default function AddLocalGameModal({ open, onClose, onAdded }: Props) {
   const [exe, setExe] = useState('');
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState<IndexGame[] | null>(indexCache);
+  const [index, setIndex] = useState<IndexGame[] | null>(null);
   const [picked, setPicked] = useState<IndexGame | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setIndex(null);
+      return;
+    }
     setExe(''); setQuery(''); setPicked(null); setError(''); setDone('');
-    void loadIndex().then(setIndex);
+    let active = true;
+    void loadIndex().then(data => { if (active) setIndex(data); });
+    return () => { active = false; };
   }, [open]);
 
   const results = useMemo(() => {
@@ -41,7 +35,7 @@ export default function AddLocalGameModal({ open, onClose, onAdded }: Props) {
     if (!q || !index) return [];
     const compiled = compileQuery(q);
     return index
-      .map((g) => ({ g, s: scoreGame({ title: g.title, developer: g.developer, publisher: g.publisher, tags: (g.tags || []).map((name) => ({ name })) }, compiled) }))
+      .map((g) => ({ g, s: scoreGame(g, compiled) }))
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s)
       .slice(0, 6)

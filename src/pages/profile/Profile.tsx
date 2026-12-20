@@ -14,6 +14,9 @@ import { PROFILE_THEMES, isCustomThemeId, parseCustomThemeId } from '../../compo
 import type { ShopItem } from '../../api/shop';
 import { getUserBadges, type UserBadge } from '../../api/badges';
 import { type FriendState, parseTags } from './constants';
+import { columnStyle } from '../../components/BannerLayout';
+import ProfileBanner from '../../components/ProfileBanner';
+import { bannerKey, readBannerView } from '../../utils/bannerView';
 import ProfileHeader from './components/ProfileHeader';
 import ProfileTabs from './components/ProfileTabs';
 import ProfileGamesTab from './components/ProfileGamesTab';
@@ -223,11 +226,23 @@ export default function ProfilePage({ layoutEdit }: { layoutEdit?: ProfileLayout
     ? { id: themeId!, name: 'Своя палитра', color: customTheme.accent, ambient: '', overlay: undefined as string | undefined }
     : PROFILE_THEMES.find(t => t.id === themeId) || PROFILE_THEMES[0];
 
+  const banner = profile?.banner_url;
+  const bannerView = banner ? readBannerView(bannerKey(viewedUser?.id ?? profile.user_id, banner)) : undefined;
+  const page = bannerView?.layout === 'page';
   return (
-    <div className="relative pb-20 overflow-x-hidden text-left">
-      <div className="max-w-[1680px] mx-auto px-6 pt-8">
+    <div className={page ? 'relative isolate overflow-x-clip text-left' : 'relative pb-20 overflow-x-hidden text-left'}>
+      {page && banner && (
+        <div aria-hidden className="absolute inset-0 pointer-events-none -z-10 bg-[#100c19]">
+          <div className="sticky top-0 h-screen">
+            <ProfileBanner src={banner} header view={bannerView} />
+          </div>
+        </div>
+      )}
+      <div style={page ? { ...columnStyle(bannerView), minWidth: 'min(96%, 680px)' } : undefined}
+        className={page ? 'profile-wallpaper mx-auto px-3 pt-4 pb-20 lg:px-5 border-x border-white/10' : 'max-w-[1680px] mx-auto px-6 pt-8'}>
 
         <ProfileHeader
+          bannerView={bannerView}
           profile={profile}
           activeTheme={activeTheme}
           isOwnProfile={isOwnProfile}

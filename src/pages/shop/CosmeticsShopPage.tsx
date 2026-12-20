@@ -1,3 +1,4 @@
+import ProfileBanner from '../../components/ProfileBanner';
 import { useEffect, useMemo, useState } from 'react';
 import { celebrate } from '../../utils/uiFx';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -24,6 +25,8 @@ import { applyShopProfileVisuals } from '../../utils/shopVisuals';
 import { ShopItemCard } from './components/ShopItemCard';
 import { TitleCardPreview } from './components/TitlePreview';
 import MiniProfileCard from '../../components/MiniProfileCard';
+import { BannerLayout, BannerSample, BannerEffects } from '../../components/BannerLayout';
+import { bannerKey, centeredBanner, readBannerView } from '../../utils/bannerView';
 import { PreviewModal } from './components/PreviewModal';
 import Select from '../../components/ui/Select';
 import { formatCurrency } from '../../utils/currency';
@@ -44,6 +47,7 @@ export default function CosmeticsShopPage() {
   const [tagFilter, setTagFilter] = useState<Set<number>>(new Set());
   const [sort, setSort] = useState('new');
   const [showFilters, setShowFilters] = useState(true);
+  const [bannerView, setBannerView] = useState(centeredBanner);
   const [previewItem, setPreviewItem] = useState<ShopItem | null>(null);
   const [bannerIdx, setBannerIdx] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -145,6 +149,15 @@ export default function CosmeticsShopPage() {
     setTab('packages');
   };
 
+  const rememberBanner = (item: ShopItem) => {
+    if (item.type !== 'banner' || !user) return;
+    try {
+      localStorage.setItem(bannerKey(user.id, item.payload || item.image_url), JSON.stringify(bannerView));
+    } catch {
+      void dialog.alert({ title: 'Баннер', message: 'Не удалось сохранить размещение на устройстве.', danger: true });
+    }
+  };
+
   const handleBuy = async (item: ShopItem, skipConfirm = false) => {
     if (item.locked) {
       dialog.alert({ title: 'Только для Pro', message: 'Этот товар доступен с подпиской Lustre Pro', tone: 'info' });
@@ -160,6 +173,7 @@ export default function CosmeticsShopPage() {
       // и предварительный отказ не дал бы купить даже при достатке средств.
       // Решение принимает сервер — он отвечает insufficient_funds с точным остатком.
       const res = await buyItem(item.id);
+      rememberBanner(item);
       // Визуал обновляется сразу: сервер вернул уже обновлённый профиль,
       // тема и фон применяются в этом окне и в соседних.
       if (res?.profile) {
@@ -216,6 +230,7 @@ export default function CosmeticsShopPage() {
       const p = item.type === 'background'
         ? await setLauncherBackground({ item_id: item.id })
         : await equipItem(item.id);
+      rememberBanner(item);
       updateProfile(p);
       // тема лаунчера и фон применяются мгновенно, в т.ч. в соседних окнах
       applyShopProfileVisuals(p);
@@ -281,7 +296,7 @@ export default function CosmeticsShopPage() {
       case 'avatar':
         return <img src={item.image_url} alt="" draggable={false} className="select-none w-20 h-20 object-cover bg-black/40 border-2 border-[var(--pink)]" />;
       case 'banner':
-        return <img src={item.image_url} alt="" draggable={false} className="select-none absolute inset-0 w-full h-full object-cover" />;
+        return <ProfileBanner src={item.payload || item.image_url} />;
       case 'frame':
         return isImagePayload(item.payload)
           ? <AvatarFrame avatarUrl={profile.avatar_url} frameUrl={item.payload} size="large" />
@@ -485,6 +500,9 @@ export default function CosmeticsShopPage() {
   const filtersActive = rarities.size > 0 || only.size > 0 || tagFilter.size > 0;
 
   const openPreview = (item: ShopItem) => {
+    if (item.type === 'banner' && user) {
+      setBannerView(readBannerView(bannerKey(user.id, item.payload || item.image_url)));
+    }
     setPreviewItem(item);
   };
 
@@ -650,6 +668,16 @@ export default function CosmeticsShopPage() {
       <AnimatePresence>
         {previewItem && (
           <PreviewModal
+            bannerPreview={previewItem.type === 'banner' ? (
+              <div className="space-y-3">
+                <BannerLayout view={bannerView} change={setBannerView} />
+                <BannerSample src={previewItem.payload || previewItem.image_url} view={bannerView}
+                  name={profile.display_name || user?.username || 'Профиль'} avatar={profile.avatar_url} />
+                <BannerEffects view={bannerView} change={setBannerView} />
+                {isEquipped(previewItem) && <button type="button" className="tl-btn block"
+                  onClick={() => { rememberBanner(previewItem); setPreviewItem(null); }}>Сохранить размещение</button>}
+              </div>
+            ) : undefined}
             item={previewItem}
             profile={profile}
             username={user?.username}

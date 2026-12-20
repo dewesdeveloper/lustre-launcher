@@ -34,6 +34,7 @@ export default function LevelEmblem({ level, size = 40, className = '' }: LevelE
         style={{
           ['--rank-glow' as string]: era.color,
           ...glow.vars,
+          ['--rank-edge' as string]: size >= 36 ? '-2px' : '-1px',
           border: `${size >= 36 ? 2 : 1}px ${look.dashed ? 'dashed' : 'solid'} ${era.color}`,
           outline: look.doubleFrame ? `1px solid color-mix(in srgb, ${era.color} 60%, transparent)` : undefined,
           outlineOffset: 2,

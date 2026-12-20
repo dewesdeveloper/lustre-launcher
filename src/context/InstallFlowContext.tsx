@@ -12,6 +12,7 @@ import type { Download } from '../pages/market/types';
 import { finishItchUpdate } from '../utils/itchUpdate';
 import { finishTorrentUpdate } from '../utils/torrentUpdate';
 import { isAutoInstallAll, remoteDownloadsChanged, reportRemoteFinished, startRemoteDownloads, type Attention } from '../api/remoteDownloads';
+import { deviceStorage } from '../utils/deviceStorage';
 
 // Установка скачанной игры — одна на весь лаунчер (главное окно): окна «Защитник нашёл угрозу»,
 // выбор кряка и папки установки живут здесь, а не на странице «Загрузки». Поэтому установку
@@ -23,12 +24,12 @@ const AUTO_KEY = 'lustre_auto_install';
 /** id игр каталога, которые поставить сразу после загрузки (загрузку начали со страницы игры) */
 function readAuto(): number[] {
   try {
-    const v = JSON.parse(localStorage.getItem(AUTO_KEY) || '[]');
+    const v = JSON.parse(deviceStorage.getItem(AUTO_KEY) || '[]');
     return Array.isArray(v) ? v.filter((x) => Number.isFinite(x) && x > 0) : [];
   } catch { return []; }
 }
 function writeAuto(ids: number[]) {
-  try { localStorage.setItem(AUTO_KEY, JSON.stringify([...new Set(ids)])); } catch { /* ignore */ }
+  try { deviceStorage.setItem(AUTO_KEY, JSON.stringify([...new Set(ids)])); } catch { /* ignore */ }
 }
 /** Игра поставится сама, когда докачается */
 export function isAutoInstall(catalogId: number) {

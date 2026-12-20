@@ -8,6 +8,7 @@ import api from './index';
 import { getVoicePrefs, applyOutputVolumeToElement, releaseOutputBoost, setOutputBoostSink, pushVoiceLog } from './voicePrefs';
 import { createMicPipeline, captureKeyOf, type MicPipeline } from './micPipeline';
 import { getPreset, getShareAudio } from './mediaQuality';
+import { warmVideoCodecs, publishCodec, preferPublisherProfile } from './videoCodec';
 import { SHARE_TICK_MS, commitShareStep, decideShareStep, newShareAdaptState, shareScales, type ShareAdaptState } from './shareAdapt';
 import { cachedStream } from '../utils/streamCache';
 
@@ -202,8 +203,9 @@ function teardownRemoteAudio() {
 }
 
 /** Применяет громкость звука демонстраций: общая громкость вывода × настройка этой трансляции. */
-function applyScreenAudioVolume() {
+function applyScreenAudioVolume(onlyIdentity?: string) {
   screenAudioEls.forEach(({ el, track, identity }) => {
+    if (onlyIdentity !== undefined && identity !== onlyIdentity) return;
     const muted = deafened || isScreenMuted(identity);
     const effective = muted ? 0 : getVoicePrefs().output_volume * (screenVolumes.get(identity) ?? 1);
     applyOutputVolumeToElement(el, track, Math.max(0, Math.min(2, effective)));
@@ -272,6 +274,7 @@ export async function connectRoom(
   if (connTimer) { clearTimeout(connTimer); connTimer = null; }
 
   const preset = getPreset();
+  void warmVideoCodecs(preset);
   let r: import('livekit-client').Room;
   try {
     r = new mod.Room({
@@ -289,6 +292,13 @@ export async function connectRoom(
     return false;
   }
   room = r;
+
+  // Before the publisher offer, only for the primary H.264 sender. Leave backup tracks alone.
+  r.localParticipant.on(mod.ParticipantEvent.LocalSenderCreated, (sender, track) => {
+    if (room !== r || track.kind !== 'video' || !('codec' in track) || track.codec !== 'h264') return;
+    const t = r.engine.pcManager?.publisher.getTransceivers().find(item => item.sender === sender);
+    if (t) preferPublisherProfile(t);
+  });
 
   r.on(mod.RoomEvent.TrackSubscribed, (track, pub, participant) => {
     if (room !== r) return;
@@ -308,7 +318,7 @@ export async function connectRoom(
       // Звук демонстрации экрана — своя громкость у зрителя, отдельный список.
       if (pub.source === mod.Track.Source.ScreenShareAudio) {
         screenAudioEls.set(key, { el, track: track.mediaStreamTrack, identity: participant.identity });
-        applyScreenAudioVolume();
+        applyScreenAudioVolume(participant.identity);
         screenAudioChanged();
         return;
       }
@@ -615,7 +625,11 @@ export function applyOutputVolume() {
 /** Громкость конкретного участника (identity = user_id), 0..2; запоминается между сессиями. */
 export function setParticipantVolume(identity: string, v: number) {
   saveVolume('lh_user_volumes', userVolumes, identity, v);
-  applyOutputVolume();
+  remoteAudioEls.forEach(el => {
+    if (elIdentity.get(el) !== identity) return;
+    const track = (el.srcObject as MediaStream | null)?.getAudioTracks()[0] ?? null;
+    applyOutputVolumeToElement(el, track, effectiveVolume(el));
+  });
 }
 
 export function getParticipantVolume(identity: string): number {
@@ -636,7 +650,7 @@ export function setScreenAudioVolume(identity: string, v: number) {
   saveVolume('lh_screen_volumes', screenVolumes, identity, v);
   // двигают ползунок — значит, хотят слышать
   if (!screenAudioOn.has(identity)) { screenAudioOn.add(identity); saveScreenAudioOn(); }
-  applyScreenAudioVolume();
+  applyScreenAudioVolume(identity);
   screenAudioChanged();
 }
 
@@ -644,7 +658,7 @@ export function setScreenAudioVolume(identity: string, v: number) {
 export function setScreenAudioMuted(identity: string, muted: boolean) {
   if (muted) screenAudioOn.delete(identity); else screenAudioOn.add(identity);
   saveScreenAudioOn();
-  applyScreenAudioVolume();
+  applyScreenAudioVolume(identity);
   screenAudioChanged();
 }
 
@@ -710,7 +724,7 @@ export async function setCameraEnabled(on: boolean): Promise<boolean> {
     await room.localParticipant.setCameraEnabled(
       on,
       { resolution: preset.resolution, frameRate: preset.frameRate },
-      { videoEncoding: { maxBitrate: preset.cameraBitrate, maxFramerate: preset.frameRate } },
+      { ...publishCodec(preset, false), videoEncoding: { maxBitrate: preset.cameraBitrate, maxFramerate: preset.frameRate } },
     );
     return true;
   } catch {
@@ -756,6 +770,7 @@ export async function setScreenShareEnabled(on: boolean): Promise<boolean> {
         // Один качественный слой: иначе adaptiveStream/симулкаст отдают низкое
         // разрешение для маленькой плитки и текст на экране «плывёт».
         simulcast: false,
+        ...publishCodec(preset, true),
         screenShareEncoding: { maxBitrate: preset.screenBitrate, maxFramerate: preset.frameRate },
         degradationPreference: 'maintain-resolution',
       },
@@ -910,6 +925,7 @@ export async function restartScreenShare(): Promise<boolean> {
 /** Применяет новые качество/звук к уже активным камере и демонстрации. */
 export async function reapplyMediaQuality(): Promise<void> {
   if (!room) return;
+  void warmVideoCodecs(getPreset());
   if (room.localParticipant.isCameraEnabled) {
     await setCameraEnabled(false);
     await setCameraEnabled(true);

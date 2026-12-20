@@ -8,7 +8,7 @@ import ImageLightbox from '../../../../components/ImageLightbox';
 const youtubeId = (url: string) =>
   url.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?.*v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/)?.[1] || '';
 
-const toEmbedUrl = (url: string): string => {
+export const toEmbedUrl = (url: string): string => {
   if (!url) return '';
   const yt = youtubeId(url);
   if (yt) return `https://www.youtube.com/embed/${yt}?rel=0`;

@@ -13,7 +13,7 @@ export const FX_CHANGED_EVENT = 'lustre:fx-changed';
 export const FX_LEVEL_OPTIONS: [FxLevel, string, string][] = [
   ['min', 'Минимум', 'Только отклик кнопок и карточек. Без частиц, свечения за курсором и искр.'],
   ['std', 'Стандарт', 'Живой фон, частицы, прожектор за курсором и искры по клику.'],
-  ['max', 'Максимум', 'Больше частиц, ярче свечение, неоновый след за курсором.'],
+  ['max', 'Максимум', 'Больше частиц, ярче свечение, неоновый след за курсором. Анимации с частотой монитора: на ноутбуке может нагружать видеокарту.'],
 ];
 
 const read = (key: string) => {
@@ -127,6 +127,16 @@ export function playUi(sound: UiSound) {
   }
 }
 
+/** Свой набор тонов (звуки Big Picture) — с теми же настройками звука и громкости интерфейса */
+export function playTones(list: { freq: number; to?: number; at?: number; dur: number; type?: OscillatorType; gain: number }[]) {
+  if (!getUiSounds()) return;
+  const vol = getUiVolume();
+  if (vol <= 0) return;
+  const ac = audio();
+  if (!ac) return;
+  for (const t of list) tone(ac, { ...t, gain: t.gain * 0.06 * vol });
+}
+
 // ============ Праздничный салют ============
 
 /**
@@ -172,6 +182,10 @@ export function celebrate(opts: { x?: number; y?: number; count?: number } = {})
 
   let raf = 0;
   const step = () => {
+    if (document.documentElement.matches('[data-app-idle], [data-game-active]')) {
+      canvas.remove();
+      return;
+    }
     c.clearRect(0, 0, window.innerWidth, window.innerHeight);
     let alive = 0;
     for (const p of parts) {

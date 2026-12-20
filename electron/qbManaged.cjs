@@ -55,6 +55,10 @@ function writeManagedConfig(profileDir, { port, pass }) {
       // после скачивания — раздача не дольше 2 часов, затем торрент останавливается (ShareLimitAction=Stop)
       'Session\\GlobalMaxSeedingMinutes': '120',
       'Session\\ShareLimitAction': 'Stop',
+      // libtorrent 2 по умолчанию работает с файлами через отображение в память: на Windows
+      // эти страницы засчитываются процессу, он раздувался до 500+ МБ при загрузке, и
+      // MemoryWorkingSetLimit не помогал. POSIX-режим пишет обычными вызовами чтения/записи.
+      'Session\\DiskIOType': 'Posix',
     },
     Preferences: {
       'General\\StartMinimized': 'true',

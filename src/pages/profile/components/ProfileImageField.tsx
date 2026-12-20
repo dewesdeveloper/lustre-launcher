@@ -42,10 +42,10 @@ export default function ProfileImageField({ kind, url, fallbackUrl, uploading, e
         onClick={() => !uploading && inputRef.current?.click()}
         title="Загрузить изображение"
         className={`relative shrink-0 overflow-hidden group ${avatar ? 'tl-avatar-frame' : 'w-full border border-[var(--line)]'}`}
-        style={avatar ? undefined : { aspectRatio: '4 / 1' }}
+        style={avatar ? undefined : { aspectRatio: '16 / 5' }}
       >
         {shown ? (
-          <img src={shown} alt="" draggable={false} className="w-full h-full object-cover" />
+          <img src={shown} alt="" draggable={false} className={avatar ? "w-full h-full object-cover" : "w-full h-full object-contain"} />
         ) : (
           <div
             className="w-full h-full"
@@ -77,7 +77,7 @@ export default function ProfileImageField({ kind, url, fallbackUrl, uploading, e
         </div>
         <p className="tl-term text-[14px] text-[var(--muted-2)] mt-2.5">
           PNG, JPG, WEBP или GIF до <b className="tl-muted">{uploadLimitMB} МБ</b> · можно перетащить файл сюда.
-          {' '}{avatar ? 'Итог — квадрат 512×512.' : 'Итог — 1920×480, в шапке профиля видна центральная полоса.'}
+          {' '}{avatar ? 'Итог — квадрат 512×512.' : 'По умолчанию сохраняется весь баннер. Длинная сторона — 1920 пикселей.'}
           {' '}GIF загружается без кадрирования, анимация сохраняется.
         </p>
         {error && <p className="tl-term text-[14px] text-red-400 mt-1.5">{error}</p>}

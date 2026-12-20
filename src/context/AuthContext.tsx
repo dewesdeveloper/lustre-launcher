@@ -1,3 +1,4 @@
+import { clearSession } from '../api/sessionToken';
 import { createContext, useContext, useEffect, useState } from "react";
 import { secureStorage } from "../api/secureStorage";
 import api, { startSessionKeepAlive } from "../api";
@@ -166,7 +167,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await api.post('/auth/logout').catch(() => {});
         } finally {
             secureStorage.removeItem('user');
-            localStorage.removeItem('token');
+            clearSession();
             resetCaches();
             setUser(null);
             broadcastLauncherTheme('');
@@ -198,7 +199,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Переключение аккаунта из окна «Кто играет?»
     useEffect(() => {
-        (window as any).electron?.onForceLogout?.((username: string) => {
+        return (window as any).electron?.onForceLogout?.((username: string) => {
             logout(username);
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps

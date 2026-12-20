@@ -304,7 +304,7 @@ function mirrorTarget() {
   let local = {};
   try { local = JSON.parse(fs.readFileSync(path.join(__dirname, 'deploy.local.json'), 'utf8')); } catch { /* нет файла */ }
   const ssh = process.env.WEB_SSH || local.ssh;
-  const key = process.env.WEB_SSH_KEY || path.join(require('os').homedir(), '.ssh', 'id_ed25519');
+  const key = process.env.WEB_SSH_KEY || path.join(require('os').homedir(), '.ssh', 'lustre_publish_202612');
   return ssh ? { ssh, key } : null;
 }
 
@@ -319,30 +319,7 @@ function mirror(flavor) {
     return;
   }
   const [exe, blockmap, yml] = artifacts(flavor);
-  const dir = `${MIRROR_DIR}/${flavor}`;
-  const base = ['-i', t.key, '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=25'];
-  const rel = (f) => path.relative(ROOT, f); // scp из Git Bash принимает «C:\…» за адрес хоста
-  const sshRun = (cmd) => run('ssh', [...base, t.ssh, cmd]);
-  const scp = (files, dest) => {
-    for (let i = 1; i <= 4; i++) {
-      try { return run('scp', [...base, ...files.map(rel), `${t.ssh}:${dest}`]); } catch (e) {
-        if (i === 4) throw e;
-        console.warn(`  повтор копирования на сервер (${i}/3)`);
-      }
-    }
-  };
-  console.log(`> зеркало ${flavor}: ${MIRROR_URL}/${flavor}/`);
-  sshRun(`mkdir -p ${dir}/.incoming`);
-  scp([exe, blockmap, yml], `${dir}/.incoming/`);
-  const keep = [path.basename(exe), `${path.basename(exe)}.blockmap`];
-  // переносим установщик, потом .yml; из старых версий оставляем одну предыдущую
-  sshRun([
-    `cd ${dir}`,
-    `mv -f .incoming/${keep[0]} .incoming/${keep[1]} .`,
-    `mv -f .incoming/${path.basename(yml)} ${path.basename(yml)}`,
-    `ls -1t *.exe | tail -n +3 | while read f; do rm -f "$f" "$f.blockmap"; done`,
-    'chmod -R a+rX .',
-  ].join(' && '));
+  require('./restricted-upload.cjs')(t, flavor, path.dirname(exe), [exe, blockmap, yml].map(f => path.basename(f)));
 }
 
 /** Проверки до сборки: права на репозиторий, версия ещё не выпущена, текст релиза новый */

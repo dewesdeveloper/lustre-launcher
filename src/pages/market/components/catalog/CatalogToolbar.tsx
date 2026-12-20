@@ -1,11 +1,15 @@
-import { Search, LayoutGrid, List, X } from 'lucide-react';
+import { LayoutGrid, List } from 'lucide-react';
 import type { SortKey } from '../../types';
 import { SORT_OPTIONS } from '../../constants';
 import Select from '../../../../components/ui/Select';
+import CatalogSearchInput from './CatalogSearchInput';
 
 interface CatalogToolbarProps {
   searchQuery: string;
   onChangeSearch: (value: string) => void;
+  /** игры для подсказок поиска (без скрытых настройками магазина); без них — поиск на каждую букву */
+  suggestGames?: any[];
+  onOpenGame?: (game: any) => void;
   sortBy: SortKey;
   onChangeSort: (value: SortKey) => void;
   selectedRating: string;
@@ -40,6 +44,8 @@ const Chip = ({ label, onRemove, tone = 'age' }: { label: string; onRemove: () =
 const CatalogToolbar = ({
   searchQuery,
   onChangeSearch,
+  suggestGames,
+  onOpenGame,
   sortBy,
   onChangeSort,
   selectedRating,
@@ -60,28 +66,7 @@ const CatalogToolbar = ({
   return (
     <>
       <div className="tl-toolbar">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted)]" size={16} />
-          <input
-            type="search"
-            data-search-hotkey="page"
-            placeholder="Поиск по названию, разработчику, издателю…"
-            className="tl-field with-icon pr-9"
-            value={searchQuery}
-            onChange={(e) => onChangeSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') onChangeSearch(''); }}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => onChangeSearch('')}
-              aria-label="Очистить поиск"
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-white"
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
+        <CatalogSearchInput value={searchQuery} onApply={onChangeSearch} games={suggestGames} onOpenGame={onOpenGame} />
 
         <Select value={sortBy} options={SORT_OPTIONS} onChange={(v) => onChangeSort(v as SortKey)} title="Сортировка" className="w-64 max-sm:w-full" />
 

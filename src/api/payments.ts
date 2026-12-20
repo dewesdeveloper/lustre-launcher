@@ -23,14 +23,14 @@ export interface PaymentOrderView {
 }
 
 /** Создать платёжную сессию за подписку Lustre Pro. */
-export async function createProPayment(plan: string): Promise<PaymentOrderView> {
-  const res = await api.post('/payments/pro', { plan, client: paymentClient() });
+export async function createProPayment(plan: string, retry_order_id?: number): Promise<PaymentOrderView> {
+  const res = await api.post('/payments/pro', { plan, retry_order_id, client: paymentClient() });
   return res.data;
 }
 
 /** Создать платёжную сессию за пакет валюты. */
-export async function createCoinPayment(packageId: string): Promise<PaymentOrderView> {
-  const res = await api.post('/payments/coins', { package_id: packageId, client: paymentClient() });
+export async function createCoinPayment(packageId: string, retry_order_id?: number): Promise<PaymentOrderView> {
+  const res = await api.post('/payments/coins', { package_id: packageId, retry_order_id, client: paymentClient() });
   return res.data;
 }
 

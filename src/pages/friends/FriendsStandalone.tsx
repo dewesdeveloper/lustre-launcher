@@ -7,6 +7,7 @@ import { openChatWindow } from '../../utils/openChat';
 import { useSearchHotkey } from '../../utils/searchHotkey';
 import { StandaloneFriendRow, type FriendEntry } from './components/StandaloneFriendRow';
 import type { InviteGame } from '../../components/InviteToGameButton';
+import { startPolling } from '../../utils/poll';
 
 type WindowBridge = {
   minimize?: () => void;
@@ -67,8 +68,8 @@ export default function FriendsStandalone({ embedded = false, onOpenFriend, invi
       },
     );
     pull();
-    const timer = setInterval(pull, REFRESH_MS);
-    return () => { clearInterval(timer); disconnectChat(); };
+    const stopPoll = startPolling(pull, REFRESH_MS);
+    return () => { stopPoll(); disconnectChat(); };
   }, []);
 
   const needle = query.toLowerCase();

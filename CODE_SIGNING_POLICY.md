@@ -13,7 +13,7 @@ Both are built by GitHub Actions from a tagged commit of this repository
 ([release-public.yml](.github/workflows/release-public.yml)); nothing built on a personal computer is signed.
 
 Third-party programs shipped inside the installer (Electron runtime files, qBittorrent, 7-Zip,
-bergamot-translator — see [vendor/README.md](vendor/README.md)) are **not** signed by this project.
+bergamot-translator, Locale Remulator — see [vendor/README.md](vendor/README.md)) are **not** signed by this project.
 They are downloaded unchanged from their official sources and verified by SHA-256
 ([vendor/vendor.lock.json](vendor/vendor.lock.json), [scripts/fetch-vendor.cjs](scripts/fetch-vendor.cjs)).
 

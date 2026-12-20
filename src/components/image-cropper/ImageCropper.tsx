@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconCheck, IconX, IconMaximize, IconArrowsMove, IconLoader2, IconAlertTriangle } from '@tabler/icons-react';
 
 /**
- * Кадрирование изображения (аватар 1:1, баннер 4:1). Изображение показывается целиком,
+ * Кадрирование изображения (аватар 1:1, баннер с исходными пропорциями). Изображение показывается целиком,
  * поверх — рамка кадра с фиксированными пропорциями: её двигают мышью, размер меняют
  * за углы, колесом или ползунком «Масштаб» (меньше рамка — крупнее итог). Справа/снизу —
  * живое превью результата. Экспорт — в фиксированный размер.
@@ -23,9 +23,6 @@ const CROP_GEOMETRY: Record<CropShape, Geometry> = {
   banner: { aspect: 4, outW: 1920, outH: 480, stageW: 640, stageH: 300, previewW: 320 },
 };
 
-// Шапка профиля — 190 px по высоте на ширину ~1240 px (ProfileHeader): из баннера 4:1
-// там видна центральная полоса. Показываем её пунктиром внутри рамки.
-const PROFILE_HEADER_RATIO = 1240 / 190;
 const MAX_ZOOM = 8;          // во сколько раз рамка может быть меньше максимальной
 const MAX_UPSCALE = 3;       // маленькие картинки на экране увеличиваем не больше чем втрое
 
@@ -51,9 +48,15 @@ const CORNERS: { id: Corner; cls: string; cursor: string }[] = [
 ];
 
 export default function ImageCropper({ src, shape, title, format = 'image/webp', onConfirm, onClose }: Props) {
-  const g = CROP_GEOMETRY[shape];
-  const A = g.aspect;
+  const preset = CROP_GEOMETRY[shape];
   const [img, setImg] = useState<{ w: number; h: number } | null>(null);
+  const [frame, setFrame] = useState(0);
+  const A = shape === 'banner' && img ? frame || img.w / img.h : preset.aspect;
+  const outW = Math.max(1, Math.round(Math.min(1920, 1920 * A)));
+  const g = shape === 'avatar' ? preset : {
+    ...preset, outW, outH: Math.max(1, Math.min(1920, Math.round(outW / A))),
+    previewW: Math.min(preset.previewW, 160 * A),
+  };
   const [box, setBox] = useState<Box>({ x: 0, y: 0, w: 1 });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,13 +89,18 @@ export default function ImageCropper({ src, shape, title, format = 'image/webp',
       imageRef.current = el;
       const size = { w: el.naturalWidth, h: el.naturalHeight };
       setImg(size);
-      // по умолчанию — максимальный кадр по центру
-      setBox(centered(Math.min(size.w, size.h * A), size.w / 2, size.h / 2, size));
+
     };
     el.onerror = () => setErr('Не удалось открыть изображение. Загрузите исходный файл заново.');
     el.src = src;
-    return () => { imageRef.current = null; };
-  }, [src, A, centered]);
+    return () => { el.onload = el.onerror = null; imageRef.current = null; };
+  }, [src]);
+
+  useEffect(() => {
+    if (!img) return;
+    dragRef.current = null;
+    setBox(centered(Math.min(img.w, img.h * A), img.w / 2, img.h / 2, img));
+  }, [img, A, centered]);
 
   // новый размер рамки вокруг её центра
   const resizeAroundCenter = useCallback((w: number) => {
@@ -187,7 +195,6 @@ export default function ImageCropper({ src, shape, title, format = 'image/webp',
   const maxZoom = fitW / minW;
   // кадр заметно меньше итогового размера — результат будет мыльным
   const lowRes = !!img && box.w < g.outW / 2;
-  const bandH = shape === 'banner' ? Math.min(h, box.w / PROFILE_HEADER_RATIO) : 0;
   const previewH = g.previewW / A;
   const pk = g.previewW / box.w; // масштаб превью
 
@@ -246,12 +253,7 @@ export default function ImageCropper({ src, shape, title, format = 'image/webp',
                     <div className="absolute inset-0 pointer-events-none opacity-40" style={{
                       backgroundImage: 'linear-gradient(to right, transparent calc(33.33% - .5px), #fff calc(33.33% - .5px), #fff calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), #fff calc(66.66% - .5px), #fff calc(66.66% + .5px), transparent calc(66.66% + .5px)), linear-gradient(to bottom, transparent calc(33.33% - .5px), #fff calc(33.33% - .5px), #fff calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), #fff calc(66.66% - .5px), #fff calc(66.66% + .5px), transparent calc(66.66% + .5px))',
                     }} />
-                    {shape === 'banner' && (
-                      <div
-                        className="absolute left-0 right-0 pointer-events-none border-y border-dashed border-white/70"
-                        style={{ top: ((h - bandH) / 2) * scale, height: bandH * scale }}
-                      />
-                    )}
+
                     {CORNERS.map((c) => (
                       <span
                         key={c.id}
@@ -267,7 +269,7 @@ export default function ImageCropper({ src, shape, title, format = 'image/webp',
               {/* Превью результата */}
               <div className="shrink-0">
                 <div className="tl-head text-[10px] uppercase tracking-[0.16em] tl-muted mb-2">
-                  {shape === 'avatar' ? 'Результат' : 'Результат · между пунктирами — что видно в шапке профиля'}
+                  Результат
                 </div>
                 <div
                   className="relative overflow-hidden border border-[var(--line)] bg-black"
@@ -280,16 +282,20 @@ export default function ImageCropper({ src, shape, title, format = 'image/webp',
                     className="absolute max-w-none pointer-events-none"
                     style={{ width: img.w * pk, height: img.h * pk, left: -box.x * pk, top: -box.y * pk }}
                   />
-                  {shape === 'banner' && (
-                    <div
-                      className="absolute left-0 right-0 pointer-events-none border-y border-dashed border-white/70"
-                      style={{ top: (previewH - g.previewW / PROFILE_HEADER_RATIO) / 2, height: g.previewW / PROFILE_HEADER_RATIO }}
-                    />
-                  )}
+
                 </div>
               </div>
             </div>
 
+            {shape === 'banner' && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {[{ label: 'Всё изображение', ratio: 0 }, { label: '16:9', ratio: 16 / 9 }, { label: '4:1', ratio: 4 }].map(({ label, ratio }) => (
+                  <button type="button" key={label} aria-pressed={frame === ratio}
+                    className={frame === ratio ? 'tl-btn solid' : 'tl-btn ghost'}
+                    onClick={() => { setFrame(ratio); resizeAroundCenter(fitW); }}>{label}</button>
+                ))}
+              </div>
+            )}
             <div className="flex items-center gap-3 mt-4">
               <span className="tl-head text-[10px] uppercase tracking-[0.16em] tl-muted shrink-0">Масштаб</span>
               <input
@@ -310,7 +316,7 @@ export default function ImageCropper({ src, shape, title, format = 'image/webp',
             </p>
             {lowRes && (
               <p className="tl-term text-[13px] text-amber-300/80 mt-1">
-                Кадр меньше {g.outW / 2}px по ширине — изображение может быть нечётким.
+                Кадр меньше {Math.round(g.outW / 2)}px по ширине — изображение может быть нечётким.
               </p>
             )}
 

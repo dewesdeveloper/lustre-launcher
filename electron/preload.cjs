@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electron', {
   minimize: () => ipcRenderer.send('window-minimize'),
   maximize: () => ipcRenderer.send('window-maximize'),
   close: () => ipcRenderer.send('window-close'),
+  setFullScreen: (on) => ipcRenderer.invoke('window-set-fullscreen', !!on),
   quitApp: () => ipcRenderer.send('quit-app'),
   toggleOverlay: () => ipcRenderer.invoke('toggle-overlay'),
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('set-always-on-top', flag),
@@ -31,6 +32,7 @@ contextBridge.exposeInMainWorld('electron', {
     return () => ipcRenderer.removeListener('overlay-toast', handler);
   },
   overlayToastsEmpty: () => ipcRenderer.send('overlay-toasts-empty'),
+  overlayToastsPainted: () => ipcRenderer.send('overlay-toasts-painted'),
   overlayToastsHover: (hover) => ipcRenderer.send('overlay-toasts-hover', !!hover),
   overlayToastClick: (payload) => ipcRenderer.send('overlay-toast-click', payload ?? null),
   overlayScreenshot: () => ipcRenderer.invoke('overlay-screenshot'),
@@ -85,7 +87,16 @@ contextBridge.exposeInMainWorld('electron', {
     return () => ipcRenderer.removeListener('chat-window-target', handler);
   },
   closeAccountPicker: (payload) => ipcRenderer.send('close-account-picker', payload),
-  onForceLogout: (callback) => ipcRenderer.on('force-logout', (event, username) => callback(username)),
+  onForceLogout: (callback) => {
+    const handler = (_event, username) => callback(username);
+    ipcRenderer.on('force-logout', handler);
+    return () => ipcRenderer.removeListener('force-logout', handler);
+  },
+  onGameActivity: (callback) => {
+    const handler = (_event, active) => callback(active)
+    ipcRenderer.on('game-activity', handler)
+    return () => ipcRenderer.removeListener('game-activity', handler)
+  },
   onGameState: (callback) => {
     const handler = (_event, state) => callback(state);
     ipcRenderer.on('game-state', handler);
@@ -130,6 +141,12 @@ contextBridge.exposeInMainWorld('electron', {
     return () => ipcRenderer.removeListener('ptt', handler);
   },
   // Защищённое хранилище (системное шифрование): токены доверенных устройств
+  authSession: {
+    request: input => ipcRenderer.invoke('auth-session:request', input),
+    info: () => ipcRenderer.sendSync('auth-session:info'),
+    save: token => ipcRenderer.sendSync('auth-session:save', token),
+    clear: () => ipcRenderer.sendSync('auth-session:clear'),
+  },
   secureStore: {
     get: (key) => ipcRenderer.sendSync('secure-store:get', key),
     set: (key, value) => ipcRenderer.sendSync('secure-store:set', key, value),
@@ -137,7 +154,11 @@ contextBridge.exposeInMainWorld('electron', {
   },
   updateTrayGames: (games) => ipcRenderer.send('update-tray-games', games),
   setTrayHoliday: (on) => ipcRenderer.send('tray-holiday', !!on),
-  onNavigate: (callback) => ipcRenderer.on('navigate', (event, route) => callback(route)),
+  onNavigate: (callback) => {
+    const handler = (_event, route) => callback(route);
+    ipcRenderer.on('navigate', handler);
+    return () => ipcRenderer.removeListener('navigate', handler);
+  },
   // Демонстрация экрана: список источников + выбор конкретного
   getDesktopSources: () => ipcRenderer.invoke('desktop-sources'),
   setShareSource: (sourceId) => ipcRenderer.send('set-share-source', sourceId),
@@ -158,6 +179,8 @@ contextBridge.exposeInMainWorld('electron', {
   loginItemSet: (enabled) => ipcRenderer.invoke('login-item:set', enabled),
   // Torrent
   torrentAdd: (opts) => ipcRenderer.invoke('torrent-add', opts),
+  // свободное место на дисках загрузок и игр — проверка перед загрузкой
+  diskSpacePlan: (kind) => ipcRenderer.invoke('disk-space-plan', kind),
   torrentPause: (id) => ipcRenderer.invoke('torrent-pause', id),
   torrentResume: (id) => ipcRenderer.invoke('torrent-resume', id),
   downloadTitles: () => ipcRenderer.invoke('download-titles'),
@@ -175,6 +198,14 @@ contextBridge.exposeInMainWorld('electron', {
       return () => ipcRenderer.removeListener('achievements-unlocked', h)
     },
   },
+  // Данные об этом ПК (electron/deviceStore.cjs): синхронно, как раньше localStorage
+  deviceStore: {
+    get: (key) => ipcRenderer.sendSync('device-store:get', key),
+    set: (key, value) => ipcRenderer.sendSync('device-store:set', key, value),
+    remove: (key) => ipcRenderer.sendSync('device-store:remove', key),
+    migrated: () => ipcRenderer.sendSync('device-store:migrated'),
+    importLegacy: (entries) => ipcRenderer.sendSync('device-store:import', entries),
+  },
   // Облачные сохранения игр
   cloudSaves: {
     locate: (opts) => ipcRenderer.invoke('cloud-saves-locate', opts),
@@ -184,6 +215,16 @@ contextBridge.exposeInMainWorld('electron', {
     restore: (args) => ipcRenderer.invoke('cloud-saves-restore', args),
     pickDir: () => ipcRenderer.invoke('cloud-saves-pick-dir'),
     openDir: (dir) => ipcRenderer.invoke('cloud-saves-open-dir', dir),
+    // состояние на этом ПК (electron/cloudSaveState.cjs): синхронно, как раньше localStorage
+    state: {
+      get: (gameId) => ipcRenderer.sendSync('cloud-save-state:get', gameId),
+      set: (gameId, patch) => ipcRenderer.sendSync('cloud-save-state:set', gameId, patch),
+      forget: (gameId) => ipcRenderer.sendSync('cloud-save-state:forget', gameId),
+      nudgeGet: () => ipcRenderer.sendSync('cloud-save-state:nudge-get'),
+      nudgeSet: (n) => ipcRenderer.sendSync('cloud-save-state:nudge-set', n),
+      migrated: () => ipcRenderer.sendSync('cloud-save-state:migrated'),
+      importLegacy: (games, nudge) => ipcRenderer.sendSync('cloud-save-state:import', games, nudge),
+    },
   },
   // Порт веб-интерфейса qBittorrent (настройки → Хранилище): лаунчер
   // подключается к Web API по этому порту, менять можно отсюда
@@ -248,6 +289,8 @@ contextBridge.exposeInMainWorld('electron', {
     return () => ipcRenderer.removeListener('games-move:progress', handler);
   },
   diskSpace: () => ipcRenderer.invoke('disk-space'),
+  japanLocaleHint: (catalogId, needs) => ipcRenderer.invoke('japan-locale-hint', catalogId, needs),
+  setJapanLocale: (id, on) => ipcRenderer.invoke('japan-locale-set', id, !!on),
   createShortcut: (id) => ipcRenderer.invoke('create-shortcut', id),
   // Автоперевод игры на русский (офлайн): статус, запуск, отмена, откат, прогресс
   translatorStatus: (id, opts) => ipcRenderer.invoke('translator:status', id, opts),

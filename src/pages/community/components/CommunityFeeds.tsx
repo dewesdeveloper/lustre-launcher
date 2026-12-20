@@ -11,6 +11,7 @@ import { useDialog } from '../../../components/Dialogs';
 import { useAuth } from '../../../context/AuthContext';
 import { canModerate } from '../../../utils/roles';
 import UserLink from '../../../components/UserLink';
+import { startPolling } from '../../../utils/poll';
 
 export type CommunityFeedKind = 'screenshots' | 'workshop' | 'broadcasts';
 export type PublishTab = 'image' | 'workshop';
@@ -199,8 +200,8 @@ function BroadcastsFeed() {
     };
     load();
     // трансляции начинаются и заканчиваются сами по себе — держим список свежим
-    const timer = setInterval(load, 20000);
-    return () => { alive = false; clearInterval(timer); };
+    const stopPoll = startPolling(load, 20000);
+    return () => { alive = false; stopPoll(); };
   }, []);
 
   const visible = confirmed ? items : items.filter((i) => !i.community.is_adult);

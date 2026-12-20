@@ -7,6 +7,8 @@ import { useAuth } from '../../context/AuthContext';
 import type { LibraryEntry, InstalledGame } from './types';
 import LibraryToolbar, { type LibraryTab } from './components/LibraryToolbar';
 import LibraryGameCard from './components/LibraryGameCard';
+import LibraryGameRow from './components/LibraryGameRow';
+import { applyViewPrefs, libraryTags, loadViewPrefs, saveViewPrefs, type LibraryViewPrefs } from './libraryView';
 import LibraryOffline from './components/LibraryOffline';
 import CollectionsBlock from '../../components/collections/CollectionsBlock';
 import Pagination from '../../components/ui/Pagination';
@@ -49,6 +51,9 @@ export default function LibraryPage() {
   const setFilter = (next: LibraryTab) => setSearchParams(next === 'all' ? {} : { tab: next }, { replace: true });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  // вид (плитка или список), сортировка и фильтры — запоминаются на этом компьютере
+  const [prefs, setPrefsState] = useState<LibraryViewPrefs>(loadViewPrefs);
+  const setPrefs = (next: LibraryViewPrefs) => { setPrefsState(next); saveViewPrefs(next); };
 
   const fetchLibrary = async () => {
     if (offline) { setLoading(false); return; }
@@ -137,7 +142,7 @@ export default function LibraryPage() {
     }
   };
 
-  const filtered = entries.filter(e => {
+  const searched = entries.filter(e => {
     if (filter === 'favorites' && !e.favorite) return false;
     if (filter === 'installed' && !findInstalled(e.game?.ID ?? e.game_id, e.game?.title, installed)) return false;
     if (search.trim()) {
@@ -146,9 +151,11 @@ export default function LibraryPage() {
     }
     return true;
   });
+  const filtered = useMemo(() => applyViewPrefs(searched, prefs), [searched, prefs]);
+  const tags = useMemo(() => libraryTags(entries), [entries]);
 
-  // Сброс на первую страницу при смене фильтра/поиска/размера страницы
-  useEffect(() => { setPage(1); }, [filter, search, pageSize]);
+  // Сброс на первую страницу при смене фильтра/поиска/размера страницы/сортировки
+  useEffect(() => { setPage(1); }, [filter, search, pageSize, prefs.sort, prefs.tag, prefs.played]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -195,6 +202,9 @@ export default function LibraryPage() {
           onChangePageSize={setPageSize}
           onOpenDownloads={() => navigate('/downloads')}
           onAddLocal={canAddLocalGames() ? () => setAddLocalOpen(true) : undefined}
+          prefs={prefs}
+          onPrefsChange={setPrefs}
+          tags={tags}
         />
         <AddLocalGameModal open={addLocalOpen} onClose={() => setAddLocalOpen(false)} onAdded={() => { void fetchLibrary(); }} />
 
@@ -222,6 +232,20 @@ export default function LibraryPage() {
               </div>
             ) : (
               <>
+                {prefs.view === 'list' ? (
+                  <div className="flex flex-col gap-2">
+                    {paged.map(entry => (
+                      <LibraryGameRow
+                        key={entry.id}
+                        entry={entry}
+                        installed={!!findInstalled(entry.game?.ID ?? entry.game_id, entry.game?.title, installed)}
+                        onOpen={() => navigate(`/library/games/${entry.game_id}`)}
+                        onToggleFavorite={() => toggleFavorite(entry.game_id)}
+                        onRemove={() => removeFromLibrary(entry)}
+                      />
+                    ))}
+                  </div>
+                ) : (
                 <div className={GRID_BY_SIZE[getLibrary().item_size] || GRID_BY_SIZE.auto}>
                   {paged.map(entry => (
                     <LibraryGameCard
@@ -233,6 +257,7 @@ export default function LibraryPage() {
                     />
                   ))}
                 </div>
+                )}
                 <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />
               </>
             )}

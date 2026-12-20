@@ -5,6 +5,7 @@ import api from '../api';
 import { reportDownload } from '../api/downloadStats';
 import { showUninstallResult, uninstallFailed } from './uninstallResult';
 import { notifyLibraryChanged } from './libraryEvents';
+import { forgetLocalState } from '../api/cloudSaves';
 
 type Dialogs = {
   confirm: (opts: { title: string; message: string; confirmText?: string; cancelText?: string; danger?: boolean }) => Promise<boolean>;
@@ -43,6 +44,7 @@ export async function removeGameFromLibrary(
     await dlg.alert({ title: 'Не удалось удалить из библиотеки', message: err?.response?.data?.error || 'Ошибка сервера' });
     return false;
   }
+  forgetLocalState(gameId);
   notifyLibraryChanged();
   return true;
 }

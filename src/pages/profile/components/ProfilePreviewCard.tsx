@@ -1,3 +1,5 @@
+import { BannerSample } from '../../../components/BannerLayout';
+import { centeredBanner } from '../../../utils/bannerView';
 import { Camera, Image as ImageIcon, Loader2 } from 'lucide-react';
 import AvatarFrame from '../../../components/AvatarFrame';
 import RankPlate from '../../../components/RankPlate';
@@ -26,13 +28,13 @@ export default function ProfilePreviewCard({ profile, onAvatarClick, onBannerCli
 
   return (
     <div className="tl-panel w-full overflow-hidden">
-      <div className="relative h-28 overflow-hidden group cursor-pointer" onClick={onBannerClick}>
+      <div className="relative overflow-hidden group cursor-pointer" style={!profile.banner_url ? { aspectRatio: 10 / 3 } : undefined} onClick={onBannerClick}>
         {profile.banner_url ? (
-          <img src={profile.banner_url} alt="" className="absolute inset-0 w-full h-full object-cover opacity-70" />
+          <BannerSample src={profile.banner_url} view={profile.bannerView ?? centeredBanner} name={profile.bannerView?.layout === 'page' ? profile.display_name : undefined} avatar={profile.avatar_url} />
         ) : (
           <div className="absolute inset-0" style={{ background: 'linear-gradient(120deg, rgb(var(--accent-rgb)/.38), rgba(131,56,236,.34) 55%, rgba(34,211,238,.18))' }} />
         )}
-        <div className="absolute inset-0 pointer-events-none" style={GRID_OVERLAY} />
+        {!profile.banner_url && <div className="absolute inset-0 pointer-events-none" style={GRID_OVERLAY} />}
         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all flex items-center justify-center opacity-0 group-hover:opacity-100">
           {uploadingBanner ? (
             <Loader2 size={20} className="text-white animate-spin" />
@@ -44,7 +46,7 @@ export default function ProfilePreviewCard({ profile, onAvatarClick, onBannerCli
         </div>
       </div>
 
-      <div className="px-5 pb-5 -mt-10 relative">
+      <div className="px-5 pb-5 pt-3 relative">
         <div className="relative inline-block group cursor-pointer" onClick={onAvatarClick}>
           <AvatarFrame
             avatarUrl={profile.avatar_url}

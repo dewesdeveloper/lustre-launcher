@@ -66,17 +66,26 @@ const INSTALLER_NAME_RE = /^(setup|install|installer|autorun|redist)([ _\-.]?\d+
 // quicksfv/md5/sfv — утилиты проверки файлов репака (FitGirl кладёт MD5/QuickSFV.EXE рядом с setup.exe)
 // _BE.exe / _EAC.exe — запуск через античит (BattlEye, EasyAntiCheat): без лаунчера издателя не работает
 // (GTA5_Enhanced_BE.exe → «запустите через Rockstar Games Launcher»)
-const EXE_EXCLUDE_RE = /_be\.exe$|_eac\.exe$|^beservice|battleye|easyanticheat|eac_launcher|start_protected_game|unins|setup|install|redist|directx|dxsetup|dxweb|vcredist|dotnet|crash|handler|unrar|winrar|7-?zip|7za|readme|autoupdate|unity|unarc|inno|quicksfv|sfv|md5|checksum|verify/i
+// crs-handler.exe / crs-uploader.exe — отправка отчётов о сбоях в играх PlayStation (God of War, папка exec):
+// вместо игры показывала окно «crs-uploader.exe: --url is required»
+const EXE_EXCLUDE_RE = /^crs[-_]|[-_]uploader\.exe$|_be\.exe$|_eac\.exe$|^beservice|battleye|easyanticheat|eac_launcher|start_protected_game|unins|setup|install|redist|directx|dxsetup|dxweb|vcredist|dotnet|crash|handler|unrar|winrar|7-?zip|7za|readme|autoupdate|unity|unarc|inno|quicksfv|sfv|md5|checksum|verify/i
 const AUX_LAUNCHER_RE = /multiplayer|online.?fix|freetp|steamfix|coop.?launcher/i
 const VOLUME_RE =/^(.*?)(\.part\d+\.rar|\.\d{3}|\.r\d{2})$/i
 // .iso — образ диска: 7-Zip распаковывает его как архив (ISO 9660 / UDF)
 const ARCHIVE_FILE_RE = /\.(zip|7z|rar|iso|\d{3}|r\d{2})$/i
 const ISO_FILE_RE = /\.iso$/i
 
+// Служебное macOS из архива, собранного на Mac: папка __MACOSX и «двойники» файлов ._имя. У CatWitch
+// файлом запуска выбирался __MACOSX/catwitch/._CatWitch.exe (163 байта) — «Невозможно запустить
+// это приложение на вашем ПК»
+const isMacJunkName = (name) => /^__macosx$/i.test(name) || name.startsWith('._')
+const isMacJunkPath = (file) => String(file || '').split(/[\\/]+/).some(isMacJunkName)
+
 function walk(dir, depth, out, maxDepth) {
   let entries = []
   try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return out }
   for (const e of entries) {
+    if (isMacJunkName(e.name)) continue
     const full = path.join(dir, e.name)
     if (e.isDirectory()) {
       out.dirs.push({ path: full, depth })
@@ -775,7 +784,7 @@ function detectInstall(contentPath) {
       if (gameExe && (gameData || looseSize > deepArchive.total * 3)) {
         let entries = []
         try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch {}
-        const visible = entries.filter(e => e.name !== 'desktop.ini' && !e.name.startsWith('.'))
+        const visible = entries.filter(e => e.name !== 'desktop.ini' && !e.name.startsWith('.') && !isMacJunkName(e.name))
         const gameFolder = visible.length === 1 && visible[0].isDirectory() ? path.join(root, visible[0].name) : root
         return { kind: 'portable', root, gameFolder, exePath: gameExe }
       }
@@ -824,7 +833,7 @@ function detectInstall(contentPath) {
 
     let entries = []
     try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch {}
-    const visible = entries.filter(e => e.name !== 'desktop.ini' && !e.name.startsWith('.'))
+    const visible = entries.filter(e => e.name !== 'desktop.ini' && !e.name.startsWith('.') && !isMacJunkName(e.name))
     let gameFolder = root
     if (visible.length === 1 && visible[0].isDirectory()) gameFolder = path.join(root, visible[0].name)
 
@@ -982,12 +991,17 @@ function hoistGameRoot(dest, gameRoot) {
     // «Корень» меньше соседней папки — значит, это не игра в лишней обёртке, а сборка из нескольких
     // частей: «Launcher» (10 МБ, запускалка) рядом с «Game» (208 ГБ). Поднять запускалку и убрать
     // игру в _extras — сломать запуск: скрипты ссылаются на соседние папки по относительным путям.
-    const top = path.relative(dest, gameRoot).split(/[\\/]/)[0]
+    // Соседей проверяем на каждом уровне пути, а не только в dest: у игр на Glacier (Hitman,
+    // 007 First Light) раздача — «Игра/Retail/exe» рядом с «Игра/Runtime» (данные, 50+ ГБ),
+    // и Runtime уезжал в _extras — игра падала на старте (0x80000003)
     const rootSize = treeBytes(gameRoot)
-    for (const n of fs.readdirSync(dest)) {
-      if (n.toLowerCase() === top.toLowerCase()) continue
-      const p = path.join(dest, n)
-      if (fs.statSync(p).isDirectory() && treeBytes(p, rootSize) > rootSize) return false
+    for (let cur = gameRoot; !samePath(cur, dest); cur = path.dirname(cur)) {
+      const parent = path.dirname(cur)
+      for (const n of fs.readdirSync(parent)) {
+        const p = path.join(parent, n)
+        if (samePath(p, cur)) continue
+        if (fs.statSync(p).isDirectory() && treeBytes(p, rootSize) > rootSize) return false
+      }
     }
     // Переносим через временное имя: внутри корня игры может быть папка с тем же именем, что и он сам
     const staging = uniqueDest(path.join(dest, '.lustre-hoist'))
@@ -1211,11 +1225,12 @@ function unblockFolder(target) {
   })
 }
 
-// Можно ли запускать файл как игру: не установщик и не утилита (QuickSFV, unins, redist…).
+// Можно ли запускать файл как игру: не установщик, не утилита (QuickSFV, unins, redist…) и не
+// служебный файл macOS (такой файл запуска у уже установленной игры launch-game выберет заново).
 // Скрипты-запускалки (.bat) проверяет isLaunchTarget.
 function isGameExe(file) {
   const base = path.basename(String(file || ''))
-  return /\.exe$/i.test(base) && !INSTALLER_NAME_RE.test(base) && !EXE_EXCLUDE_RE.test(base)
+  return /\.exe$/i.test(base) && !INSTALLER_NAME_RE.test(base) && !EXE_EXCLUDE_RE.test(base) && !isMacJunkPath(file)
 }
 
 // Имя игры для показа (оверлей, «Играет в …» у друзей): название из каталога, а без него —
@@ -1294,6 +1309,41 @@ function sanitizeName(name) {
     .replace(/\s+/g, ' ')
     .trim()
   return (clean || 'Game').slice(0, 100)
+}
+
+const TRANSLIT = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm',
+  н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch',
+  ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya', і: 'i', ї: 'yi', є: 'ye', ґ: 'g', ў: 'u',
+  ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', đ: 'd', ð: 'd', þ: 'th', ł: 'l', ı: 'i',
+}
+const RESERVED_NAME_RE = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+
+// Имя папки для новой установки — только латиница: часть игр падает при запуске, если в пути есть
+// другие буквы. Название в библиотеке (entry.name) при этом остаётся как есть.
+// Иероглифы и подобное по буквам не передать: они выпадают, из пустого имени получается «Game».
+function gameFolderName(name) {
+  const latin = sanitizeName(name)
+    .replace(/[™®©℠]/g, '')
+    .normalize('NFC')
+    .replace(/[^\x00-\x7f]/g, (ch, at, all) => {
+      const low = ch.toLowerCase()
+      const t = TRANSLIT[low]
+      if (t === undefined) return ch
+      if (ch === low) return t
+      // слово заглавными: «ШКОЛА» → «SHKOLA», а «Школа» → «Shkola»
+      return /\p{Lu}/u.test(all[at + 1] || all[at - 1] || '') ? t.toUpperCase() : t.charAt(0).toUpperCase() + t.slice(1)
+    })
+    .replace(/[‐-―−]/g, '-')
+    .replace(/[‘’‛′]/g, "'")
+    .normalize('NFKD')
+    // NFKD может вернуть и запрещённые в именах знаки (например, из полноширинных «：»)
+    .replace(/[^\x20-\x7e]|[<>:"/\\|?*]/g, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 100)
+    .replace(/^[\s\-_,.']+|[\s\-_,.]+$/g, '')
+  if (!/[a-z0-9]/i.test(latin)) return 'Game'
+  return RESERVED_NAME_RE.test(latin) ? `${latin} Game` : latin
 }
 
 function uniqueDest(dir) {
@@ -1474,19 +1524,28 @@ function removeGameEntry(id) {
   saveRegistry(loadRegistry().filter(g => g.id !== id))
 }
 
-// Ярлык игры на рабочем столе
-function createDesktopShortcut(name, targetPath) {
+function desktopShortcutPath(name) {
+  let desktop
+  try { desktop = app.getPath('desktop') } catch { desktop = path.join(os.homedir(), 'Desktop') }
+  return path.join(desktop, `${sanitizeName(name)}.lnk`)
+}
+const hasDesktopShortcut = (name) => fs.existsSync(desktopShortcutPath(name))
+
+// Ярлык игры на рабочем столе. via — { target, args }: запуск игры через другую программу
+// (японская локаль), значок и рабочая папка при этом остаются от игры
+function createDesktopShortcut(name, targetPath, via = null) {
   return new Promise((resolve) => {
-    let desktop
-    try { desktop = app.getPath('desktop') } catch { desktop = path.join(os.homedir(), 'Desktop') }
-    const lnk = path.join(desktop, `${sanitizeName(name)}.lnk`)
+    const lnk = desktopShortcutPath(name)
     const lp = String(lnk).replace(/'/g, "''")
-    const tp = String(targetPath).replace(/'/g, "''")
+    const tp = String(via?.target || targetPath).replace(/'/g, "''")
+    const icon = String(targetPath).replace(/'/g, "''")
     const wd = String(path.dirname(targetPath)).replace(/'/g, "''")
     const ps = [
       '$ws = New-Object -ComObject WScript.Shell',
       `$s = $ws.CreateShortcut('${lp}')`,
       `$s.TargetPath = '${tp}'`,
+      `$s.Arguments = '${String(via?.args || '').replace(/'/g, "''")}'`,
+      `$s.IconLocation = '${icon},0'`,
       `$s.WorkingDirectory = '${wd}'`,
       '$s.Save()',
     ].join('\n')
@@ -1534,6 +1593,7 @@ module.exports = {
   findGameRootFromExe,
   parseLaunchArgs,
   sanitizeName,
+  gameFolderName,
   uniqueDest,
   moveFolder,
   getGamesDir,
@@ -1557,4 +1617,5 @@ module.exports = {
   waitProcessExit,
   unblockFolder,
   createDesktopShortcut,
+  hasDesktopShortcut,
 }

@@ -1,3 +1,6 @@
+import ProfileBanner from '../../../components/ProfileBanner';
+import BannerPosition from './BannerPosition';
+import type { BannerView } from '../../../utils/bannerView';
 import type { Dispatch, SetStateAction } from 'react';
 import { IconCheck, IconPhoto } from '@tabler/icons-react';
 import type { ShopItem } from '../../../api/shop';
@@ -7,6 +10,8 @@ import ProfileImageField from './ProfileImageField';
 
 type BannerPickerSectionProps = {
   userId: number;
+  view: BannerView;
+  change: (view: BannerView) => void;
   formData: EditProfileForm;
   setFormData: Dispatch<SetStateAction<EditProfileForm>>;
   bannerShopItems: ShopItem[];
@@ -14,7 +19,7 @@ type BannerPickerSectionProps = {
   uploadLimitMB: number;
 };
 
-export default function BannerPickerSection({ formData, setFormData, bannerShopItems, images, uploadLimitMB }: BannerPickerSectionProps) {
+export default function BannerPickerSection({ formData, setFormData, bannerShopItems, images, uploadLimitMB, view, change }: BannerPickerSectionProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="tl-panel p-[22px]">
@@ -29,6 +34,7 @@ export default function BannerPickerSection({ formData, setFormData, bannerShopI
           onRecrop={() => images.recrop('banner', formData.banner_url)}
           onRemove={() => setFormData((prev) => ({ ...prev, banner_url: '' }))}
         />
+        {formData.banner_url && <BannerPosition key={formData.banner_url} src={formData.banner_url} view={view} change={change} />}
       </div>
 
       {bannerShopItems.length > 0 && (
@@ -45,7 +51,7 @@ export default function BannerPickerSection({ formData, setFormData, bannerShopI
                   onClick={() => setFormData((prev) => ({ ...prev, banner_url: item.payload }))}
                   className={`relative overflow-hidden border transition-all text-left ${active ? 'border-accent bg-[rgb(var(--accent-rgb)/.06)]' : 'border-[var(--line)] hover:border-[var(--line-2)]'}`}
                 >
-                  <img src={item.image_url} alt="" draggable={false} className="w-full h-20 object-cover" />
+                  <div className="relative aspect-[10/3]"><ProfileBanner src={item.payload || item.image_url} /></div>
                   <div className="flex items-center justify-between px-3 py-2 border-t border-[var(--line)]">
                     <span className={`tl-head text-[10px] font-bold uppercase tracking-[0.1em] truncate ${active ? 'text-accent' : 'tl-muted'}`}>{item.name}</span>
                     {active && <IconCheck size={15} className="text-accent shrink-0" />}

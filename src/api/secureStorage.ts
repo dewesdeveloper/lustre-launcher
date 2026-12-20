@@ -33,7 +33,7 @@ export const secureStorage = {
     setItem: (key: string, value: any) => {
         const store = nativeStore();
         if (store) {
-            store.set(key, JSON.stringify(value));
+            if (!store.set(key, JSON.stringify(value))) return;
             localStorage.removeItem(key); // старую копию не оставляем
             return;
         }
@@ -50,8 +50,9 @@ export const secureStorage = {
             // перенос значения из старого localStorage в защищённое хранилище
             const legacy = readLegacy(key);
             if (legacy != null) {
-                store.set(key, JSON.stringify(legacy));
+                if (!store.set(key, JSON.stringify(legacy))) return null;
                 localStorage.removeItem(key);
+                return JSON.parse(store.get(key) || 'null');
             }
             return legacy;
         }

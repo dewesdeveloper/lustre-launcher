@@ -82,6 +82,8 @@ export interface GameItchSync {
 
 export interface Game {
   ID: number;
+  /** Места для сортировок каталога: [лучшие ×1000, популярное сейчас ×10, жемчужины ×1000] */
+  rank?: number[];
   title: string;
   developer: string;
   publisher: string;
@@ -165,4 +167,4 @@ export interface InstallProgress {
   scanStartedAt?: number;
 }
 
-export type SortKey = 'relevance' | 'title-asc' | 'title-desc' | 'date-new' | 'date-old' | 'added-new' | 'added-old';
+export type SortKey = 'relevance' | 'best' | 'trending' | 'gems' | 'title-asc' | 'title-desc' | 'date-new' | 'date-old' | 'added-new' | 'added-old';

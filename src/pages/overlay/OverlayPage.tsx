@@ -6,6 +6,7 @@ import ChatWindow from '../chat/ChatWindow';
 import { useOverlayState, formatDuration, type OverlayGame } from './overlayState';
 import { ProRightColumn } from './ProOverlayPanels';
 import { useAuth } from '../../context/AuthContext';
+import { deviceStorage } from '../../utils/deviceStorage';
 
 type Shot = { name?: string; file: string; at?: number; thumb: string };
 
@@ -243,7 +244,7 @@ function NotesPanel({ game }: { game: OverlayGame | null }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    try { setText(localStorage.getItem(key) || ''); } catch { setText(''); }
+    try { setText(deviceStorage.getItem(key) || ''); } catch { setText(''); }
     setSaved(true);
   }, [key]);
 
@@ -252,7 +253,7 @@ function NotesPanel({ game }: { game: OverlayGame | null }) {
     setSaved(false);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      try { localStorage.setItem(key, v); } catch { /* переполнено — не критично */ }
+      try { deviceStorage.setItem(key, v); } catch { /* переполнено — не критично */ }
       setSaved(true);
     }, 500);
   };

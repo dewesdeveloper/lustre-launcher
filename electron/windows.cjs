@@ -100,6 +100,32 @@ function createWindow() {
   const startHidden = process.argv.includes('--hidden')
   const mainWindow = new BrowserWindow({ width: 1280, height: 800, minWidth: 720, minHeight: 520, frame: false, titleBarStyle: 'hidden', resizable: true, thickFrame: true, maximizable: true, backgroundColor: '#050407', icon: cfg.appIcon, show: !startHidden && !updater.isGateActive(), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false } })
   cfg.setMainWindow(mainWindow)
+  // До первого показа оставляем активным цикл кадров Chromium для очистки
+  // завершённых переходов, но не растеризуем содержимое невидимого окна.
+  if (startHidden) {
+    const contents = mainWindow.webContents
+    let shown = false
+    let styleKey
+    const reveal = () => {
+      if (styleKey && !contents.isDestroyed()) {
+        void contents.removeInsertedCSS(styleKey).catch(() => {})
+        styleKey = undefined
+      }
+    }
+    const hidePixels = async () => {
+      if (shown || mainWindow.isVisible()) return
+      try {
+        styleKey = await contents.insertCSS('html { opacity: 0 !important; }')
+        if (shown) reveal()
+      } catch { /* окно уже закрывается */ }
+    }
+    contents.on('dom-ready', hidePixels)
+    mainWindow.once('show', () => {
+      shown = true
+      contents.removeListener('dom-ready', hidePixels)
+      reveal()
+    })
+  }
   if (process.env.VITE_DEV_SERVER_URL) { mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL); mainWindow.webContents.openDevTools({ mode: 'detach' }) }
   else mainWindow.loadFile(path.join(__dirname, '../dist/index.html'))
   mainWindow.on('close', (e) => { if (!cfg.isQuitting()) { e.preventDefault(); mainWindow.hide() } })
@@ -183,6 +209,16 @@ function registerIpc(ipcMain) {
   ipcMain.on('window-minimize', () => BrowserWindow.getFocusedWindow()?.minimize())
 
   ipcMain.on('window-maximize', () => { const w = BrowserWindow.getFocusedWindow(); if (w?.isMaximized()) w.unmaximize(); else w?.maximize() })
+
+  // Big Picture: окно, из которого пришёл запрос, — во весь экран и обратно
+  ipcMain.handle('window-set-fullscreen', (e, on) => {
+    const w = BrowserWindow.fromWebContents(e.sender)
+    if (!w || w.isDestroyed()) return false
+    if (on && !w.isVisible()) w.show()
+    w.setFullScreen(!!on)
+    if (on) w.focus()
+    return w.isFullScreen()
+  })
 
   ipcMain.on('window-close', () => { const w = BrowserWindow.getFocusedWindow(); if (w === getMain()) w.hide(); else w?.close() })
 

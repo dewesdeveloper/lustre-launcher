@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import ProfileBanner from '../../../components/ProfileBanner';
+import type { BannerView } from '../../../utils/bannerView';
+import { type ReactNode } from 'react';
 import { IconEdit, IconUserPlus, IconMessage, IconUserCheck, IconClock, IconUserMinus, IconLock, IconPlayerPlayFilled } from '@tabler/icons-react';
 import AvatarFrame from '../../../components/AvatarFrame';
 import ProBadge from '../../../components/ProBadge';
@@ -14,6 +16,7 @@ import { playtimeHours } from '../../../utils/playtime';
 // и слева направо: кто это, что можно сделать, чем он живёт.
 
 type ProfileHeaderProps = {
+  bannerView?: BannerView;
   profile: any;
   activeTheme: ProfileTheme;
   isOwnProfile: boolean;
@@ -60,12 +63,15 @@ export default function ProfileHeader({
   onlineStatus,
   username,
   userId,
+  bannerView: view,
   stats,
   summary,
   onOpenGame,
   tabs,
   children,
 }: ProfileHeaderProps) {
+  const hasBanner = !!profile?.banner_url;
+  const page = view?.layout === 'page';
   const isAway = onlineStatus === 'away';
   const isOnline = onlineStatus === 'online' || isAway;
   const memberSinceText = memberSince
@@ -87,23 +93,25 @@ export default function ProfileHeader({
 
   return (
     <>
-      <section className="tl-panel relative flex min-h-[300px] flex-col overflow-hidden">
-        {/* баннер на всю шапку: картинка игрока, поверх — затемнение и строки развёртки */}
-        <div aria-hidden className="absolute inset-0">
-          {profile?.banner_url ? (
-            <img src={profile.banner_url} alt="" className="h-full w-full object-cover opacity-55" />
-          ) : (
-            <div className="h-full w-full" style={{ background: 'radial-gradient(900px 380px at 80% 0%, rgba(131,56,236,.5), transparent 65%), radial-gradient(700px 320px at 10% 100%, rgb(var(--accent-rgb)/.3), transparent 70%), linear-gradient(120deg, #140a24, #060309 65%)' }} />
-          )}
-          <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, rgba(6,3,9,.92) 0%, rgba(6,3,9,.7) 55%, rgba(6,3,9,.55) 100%)' }} />
-          <div className="profile-scan absolute inset-0" />
-        </div>
-
-        <div className="relative mt-auto px-6 pb-6 pt-5 md:px-8">
+      <div style={{ containerType: 'inline-size' }}>
+      <section
+        className="tl-panel relative flex flex-col overflow-hidden"
+        style={page ? { background: 'rgba(14,9,24,' + .46 * (1 - view.blockTransparency / 100) + ')' } : { minHeight: hasBanner ? `${view?.height || 30}cqw` : 300 }}
+      >
+        {hasBanner ? (
+          !page && <ProfileBanner src={profile.banner_url} expandable header view={view} />
+        ) : (
+          <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(900px 380px at 80% 0%, rgba(131,56,236,.26), transparent 65%), linear-gradient(120deg, #140a24, #060309 65%)' }}>
+            <div className="profile-scan absolute inset-0" />
+          </div>
+        )}
+        <div className="relative mt-auto px-5 pb-6 pt-4 md:px-8">
           {/* служебная строка */}
-          <div className="tl-term flex flex-wrap items-center gap-x-5 gap-y-1 text-[16px] tracking-[.06em] tl-muted">
-            <span>// PLAYER DOSSIER {serial}</span>
-            {memberSinceText && <span>в Lustre с {memberSinceText}</span>}
+          <div className="tl-term relative flex flex-wrap items-center gap-x-5 gap-y-1 text-[16px] tracking-[.06em] tl-muted">
+            <span className="flex flex-wrap gap-x-5">
+              <span>// PLAYER DOSSIER {serial}</span>
+              {memberSinceText && <span>в Lustre с {memberSinceText}</span>}
+            </span>
             {profile?.is_pro && (
               // анимации — .dossier-pro в fx.css: перелив золота, мерцающая звезда, редкий глитч и блик
               <span className="dossier-pro ml-auto" title="Lustre Pro">
@@ -113,7 +121,8 @@ export default function ProfileHeader({
             )}
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-6">
+          <div className="relative mt-4 flex flex-wrap items-center gap-x-7 gap-y-5">
+            <div className="contents">
             {/* аватар с кольцом уровня */}
             <div className="relative shrink-0" style={{ width: 168, height: 168 }} title={`Уровень ${lvl.level}: ${lvl.current} / ${lvl.goal} XP`}>
               <div aria-hidden className="absolute inset-0 rounded-full" style={{ background: ring, WebkitMask: 'radial-gradient(circle, transparent 73px, #000 74px, #000 83px, transparent 84px)', mask: 'radial-gradient(circle, transparent 73px, #000 74px, #000 83px, transparent 84px)' }} />
@@ -126,7 +135,7 @@ export default function ProfileHeader({
             </div>
 
             {/* имя → статус → титулы → действия */}
-            <div className="flex min-w-[260px] flex-[1_1_420px] flex-col gap-3">
+            <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-3">
               <h1 className="tl-pixel flex flex-wrap items-center gap-3 text-[26px] leading-tight text-white md:text-[32px]">
                 <span className={nick.className} style={profile?.is_pro ? nick.style : { textShadow: 'var(--glow)' }}>
                   {profile?.display_name || 'Новый игрок'}
@@ -192,14 +201,16 @@ export default function ProfileHeader({
               </div>
             </div>
 
+            </div>
+
             {/* справа: что делает сейчас + главные числа */}
-            <div className="flex min-w-[280px] flex-[0_1_380px] flex-col gap-2.5">
+            <div className="flex min-w-0 flex-[1_1_320px] max-w-[410px] flex-col gap-2.5">
               {playing && (
                 <button
                   type="button"
                   onClick={() => playing.game_id && onOpenGame?.(playing.game_id)}
                   disabled={!playing.game_id}
-                  className="flex items-center gap-3 border border-emerald-400/50 bg-[rgba(6,20,14,.75)] px-3 py-2.5 text-left transition-colors enabled:hover:border-emerald-400"
+                  className={`flex items-center gap-3 border border-emerald-400/50 px-3 py-2.5 text-left transition-colors enabled:hover:border-emerald-400 bg-[rgba(6,20,14,.75)]`}
                 >
                   {playing.cover
                     ? <img src={playing.cover} alt="" className="aspect-[460/215] w-20 shrink-0 object-cover" />
@@ -222,6 +233,7 @@ export default function ProfileHeader({
           </div>
         </div>
       </section>
+      </div>
 
       {tabs}
 

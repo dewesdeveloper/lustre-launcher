@@ -1,3 +1,4 @@
+import SettingsRange from '../../../components/SettingsRange';
 import { useCallback, useEffect, useState } from 'react';
 import {
   IconPhoto, IconVideo, IconLock, IconCrown, IconCheck, IconRefresh,
@@ -321,8 +322,7 @@ function Slider({ label, value, min, max, step, format, onChange, disabled }: {
         <span className="tl-head text-[10px] font-bold uppercase tracking-[0.12em] tl-muted">{label}</span>
         <span className="tl-term text-[16px] tl-pink tabular-nums">{format(draft)}</span>
       </div>
-      <input
-        type="range"
+      <SettingsRange
         min={min}
         max={max}
         step={step}
@@ -332,7 +332,7 @@ function Slider({ label, value, min, max, step, format, onChange, disabled }: {
         onPointerUp={commit}
         onKeyUp={commit}
         onBlur={commit}
-        className="w-full accent-[color:var(--color-accent)] cursor-pointer disabled:opacity-50"
+        className="w-full disabled:opacity-50"
       />
     </div>
   );

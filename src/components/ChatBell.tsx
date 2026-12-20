@@ -19,6 +19,7 @@ import Tooltip from './Tooltip';
 import { NotificationDropdown } from './chatbell/NotificationDropdown';
 import { admin } from '../admin';
 import type { PendingRequest, ProfileComment } from './chatbell/NotificationDropdown';
+import { startPolling } from '../utils/poll';
 
 const HEARTBEAT_KEY = 'lh_active_chat';
 
@@ -149,10 +150,10 @@ export const ChatBell = () => {
     }, 250);
   }, []);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (includeRequests = true) => {
     if (!user?.id) return;
     getUnreadTotal().then(setUnread).catch(() => {});
-    await pollFriendRequests();
+    if (includeRequests) await pollFriendRequests();
     try { setConvs((await getConversations()) || []); } catch { /* ignore */ }
     try {
       const c = await api.get(`/comments/${user.id}`);
@@ -296,11 +297,11 @@ export const ChatBell = () => {
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener(BELL_REFRESH_EVENT, onBellRefresh);
-    const poll = setInterval(() => { refresh(); if (open) loadAll(); }, 60000);
+    const stopPoll = startPolling(() => open ? loadAll(false) : refresh(), 60000);
 
     // Заявки в друзья опрашиваем всегда (для системных уведомлений Windows)
     void pollFriendRequests();
-    const reqPoll = setInterval(() => void pollFriendRequests(), 60000);
+    const stopRequests = startPolling(pollFriendRequests, 60000, { whenHidden: true, duringGame: true });
 
     // Веб: запрос разрешения на уведомления по первому клику
     let unlistenClick: (() => void) | null = null;
@@ -320,8 +321,8 @@ export const ChatBell = () => {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener(BELL_REFRESH_EVENT, onBellRefresh);
-      clearInterval(poll);
-      clearInterval(reqPoll);
+      stopPoll();
+      stopRequests();
       unlistenClick?.();
     };
   }, [user?.id, refresh, loadAll, loadAllThrottled, refreshConvs, open, pollFriendRequests]);

@@ -1,3 +1,4 @@
+import { startPolling } from '../../utils/poll';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mic, MicOff, Headphones, HeadphoneOff, PhoneOff, Video, MonitorUp, Loader2, GripVertical } from 'lucide-react';
@@ -145,8 +146,7 @@ export default function VoiceConnectedBar() {
 
   useEffect(() => {
     if (v.status === 'idle') return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    return startPolling(() => setNow(Date.now()), 1000, { focusDuringGame: true });
   }, [v.status]);
 
   // уведомление без активного канала (кик, ошибка входа) — отдельный тост

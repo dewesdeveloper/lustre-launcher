@@ -178,8 +178,11 @@ export async function createMicPipeline(opts: MicPipelineOptions = {}): Promise<
     stream: dest.stream,
     captureKey: captureKeyOf(prefs),
     onLevel(fn) {
+      if (!levelFns.size) gate?.port.postMessage({ reportLevel: true });
       levelFns.add(fn);
-      return () => levelFns.delete(fn);
+      return () => {
+        if (levelFns.delete(fn) && !levelFns.size) gate?.port.postMessage({ reportLevel: false });
+      };
     },
     setMonitor(on) {
       const tail = gate ?? gain;

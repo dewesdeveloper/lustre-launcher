@@ -2,7 +2,7 @@ import GameVideo, { isPlayableVideo } from './GameVideo';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ThumbsUp, ChevronLeft, ChevronRight } from 'lucide-react';
-import { getGameRatingSummary, type GameRatingSummary } from '../api/gamePreview';
+import { getGameRatingSummary, useGameMedia, type GameRatingSummary } from '../api/gamePreview';
 
 const SHOW_DELAY = 400;
 const HIDE_DELAY = 250;
@@ -76,8 +76,9 @@ export function GameHoverPreview({ game, children, className = '' }: GameHoverPr
 
   const id = Number(game?.ID ?? game?.id) || 0;
 
-  // до четырёх медиа из игры; если их нет — берём шапку/баннер как заглушку
-  const raw: any[] = Array.isArray(game?.media) ? game.media : [];
+  // до четырёх медиа из игры; если их нет — берём шапку/баннер как заглушку.
+  // В компактном каталоге медиа нет — догружаем у игры, когда превью открыто.
+  const raw: any[] = useGameMedia(game, open);
   const media = raw
     .filter((m) => m && m.url)
     .slice(0, 4)

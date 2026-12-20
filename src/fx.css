@@ -21,7 +21,7 @@
 /* ---------- фон: дрейф glow-пятен ----------
    Мягкость — радиальным градиентом, а не filter: blur(70px): размытие
    на движущемся слое GPU пересчитывал каждый кадр (главная причина просадки FPS). */
-.tl-glow-blob { will-change: transform; filter: none; border-radius: 50%; }
+.tl-glow-blob { filter: none; border-radius: 50%; }
 .tl-glow-blob.a { width: 760px; height: 760px; left: -330px; top: -290px; background: radial-gradient(closest-side, rgb(var(--accent-rgb) / .16), transparent); }
 .tl-glow-blob.b { width: 820px; height: 820px; right: -360px; top: 20%; background: radial-gradient(closest-side, rgb(var(--violet-rgb) / .14), transparent); }
 .tl-glow-blob.c { width: 700px; height: 700px; left: 25%; bottom: -340px; background: radial-gradient(closest-side, rgb(var(--accent-rgb) / .12), transparent); }
@@ -55,7 +55,7 @@
 .fx-particles i {
   position: absolute; bottom: -12px; width: 3px; height: 3px;
   background: var(--pink); box-shadow: 0 0 6px var(--pink);
-  opacity: 0; will-change: transform, opacity;
+  opacity: 0;
   animation: fx-rise var(--dur, 14s) linear infinite;
   animation-delay: var(--delay, 0s);
 }
@@ -351,7 +351,8 @@
 
 /* след за курсором и салют — холсты поверх всего, клики не перехватывают */
 .fx-trail, .fx-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 99995; }
-.simple-mode .fx-trail { display: none; }
+/* холст на весь экран — лишний слой в каждом кадре: нужен только для следа на «Максимуме» */
+.simple-mode .fx-trail, :root:not([data-fx-level="max"]) .fx-trail { display: none; }
 
 /* ============ Счётчик с прокруткой (CountUp) ============ */
 .fx-count { font-variant-numeric: tabular-nums; }
@@ -445,8 +446,12 @@
 /* ============ Плавная прокрутка ============ */
 /* фон (сетка, пятна, частицы, пользовательский фон) — свой слой композитора:
    при прокрутке он не перерисовывается, а просто остаётся на месте */
-.fx-layer { will-change: transform; transform: translateZ(0); contain: strict; }
-.fx-grain, .tl-grid-bg { will-change: transform; }
+.fx-layer { contain: strict; }
+/* Не закрепляем текстуры неподвижных слоёв. Chromium сам выделяет слои
+   для активных анимаций transform и opacity. */
+:root:is([data-decor-quiet], [data-app-idle], [data-game-active]) :is(
+  .tl-glow-blob, .fx-particles i, .launcher-grid-pan, .hl-snow i, .hero-keyart-float
+) { will-change: auto; }
 
 /* Пока идёт прокрутка: наведение выключено (не срабатывают подъём карточек,
    тени, превью игры и звук). Анимация фона продолжается — она на композиторе
@@ -517,7 +522,10 @@
   /* без clip-path: он срезал углы вместе с рамкой и прятал внешнее свечение */
   border-radius: 2px;
   box-shadow: 0 0 14px rgba(251, 191, 36, .35), inset 0 0 10px rgba(251, 191, 36, .12);
-  animation: nav-pro-flow 6s linear infinite, nav-pro-glow 2.8s ease-in-out infinite, nav-pro-jolt 5.2s steps(1) infinite;
+  /* Перелив фона (background-position) и пульс свечения (box-shadow) перерисовывали плашку
+     на каждом кадре: ~0,75 ядра процессора в простое на мониторе 120 Гц. Фон и свечение
+     теперь статичные, движение — блик (transform) и редкий глитч шагами. */
+  animation: nav-pro-jolt 5.2s steps(1) infinite;
   transition: filter .2s, transform .2s;
 }
 /* наведение — сразу: обводка через outline (его анимации не трогают) и яркость без задержки */
@@ -535,7 +543,7 @@
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .35) 47%, rgba(255, 45, 143, .25) 53%, transparent 70%);
   transform: translateX(-130%);
-  animation: nav-pro-shine 3.6s ease-in-out infinite;
+  animation: nav-pro-shine 7s ease-in-out infinite;
 }
 /* HUD-уголки внутри рамки (вместо срезанных углов) */
 .nav-pro::before {
@@ -550,8 +558,8 @@
 /* бегущие строки развёртки */
 .nav-pro__scan {
   position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .35;
+  /* строки развёртки неподвижны: бег через background-position перерисовывал плашку каждый кадр */
   background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .35) 0 1px, transparent 1px 3px);
-  animation: nav-pro-scan 1.2s linear infinite;
 }
 .nav-pro__icon { filter: drop-shadow(0 0 4px rgba(251, 191, 36, .8)); animation: nav-pro-icon 5.2s steps(1) infinite; }
 
@@ -562,17 +570,13 @@
 }
 .nav-pro__text::before { color: #22d3ee; text-shadow: -1px 0 #22d3ee; clip-path: inset(0 0 58% 0); animation: nav-pro-gt 3.1s infinite linear alternate-reverse; }
 .nav-pro__text::after  { color: #ff2d8f; text-shadow: 1px 0 #ff2d8f; clip-path: inset(60% 0 0 0); animation: nav-pro-gb 3.7s infinite linear alternate-reverse; }
-/* при наведении — непрерывный глитч */
-.nav-pro:hover .nav-pro__text::before { animation-duration: .45s; }
-.nav-pro:hover .nav-pro__text::after  { animation-duration: .55s; }
+/* Глитч текста — только при наведении: clip-path считается на процессоре каждый кадр
+   (даже шагами), в простое это ~0,3 ядра. В покое копии стоят ровно и не видны. */
+.nav-pro__text::before, .nav-pro__text::after { animation-play-state: paused; }
+.nav-pro:hover .nav-pro__text::before { animation-duration: .45s; animation-play-state: running; }
+.nav-pro:hover .nav-pro__text::after  { animation-duration: .55s; animation-play-state: running; }
 
-@keyframes nav-pro-flow { to { background-position: 200% 0; } }
-@keyframes nav-pro-glow {
-  0%, 100% { box-shadow: 0 0 12px rgba(251, 191, 36, .3), inset 0 0 10px rgba(251, 191, 36, .1); }
-  50% { box-shadow: 0 0 22px rgba(251, 191, 36, .55), 0 0 10px rgba(255, 45, 143, .35), inset 0 0 12px rgba(251, 191, 36, .2); }
-}
 @keyframes nav-pro-shine { 0%, 55% { transform: translateX(-130%); } 85%, 100% { transform: translateX(130%); } }
-@keyframes nav-pro-scan { to { background-position: 0 3px; } }
 /* короткий «рывок» всей плашки раз в ~5 с */
 @keyframes nav-pro-jolt {
   /* только transform: filter в анимации перекрывал подсветку при наведении (она «опаздывала») */
@@ -628,10 +632,10 @@
 
 /* ============ «★ LUSTRE PRO» в шапке профиля (ProfileHeader.tsx) ============ */
 .dossier-pro {
-  position: relative; display: inline-flex; align-items: center; gap: 7px; overflow: hidden;
-  padding: 2px 8px 2px 6px;
+  position: relative; display: inline-flex; align-items: center; gap: 10px; overflow: hidden;
+  padding: 5px 12px 5px 10px;
   /* пиксельный шрифт, как у плашки Pro в шапке, а не терминальный шрифт служебной строки */
-  font-family: var(--f-head); font-size: 12px; font-weight: 400; line-height: 1; letter-spacing: .2em;
+  font-family: var(--f-head); font-size: 20px; font-weight: 400; line-height: 1; letter-spacing: .2em;
 }
 /* блик, пробегающий по надписи */
 .dossier-pro::after {
@@ -689,3 +693,39 @@
 [data-fx-level="min"] .dossier-pro__text::before, [data-fx-level="min"] .dossier-pro__text::after { animation: none; }
 [data-app-idle] .dossier-pro::after, [data-app-idle] .dossier-pro__star, [data-app-idle] .dossier-pro__text,
 [data-app-idle] .dossier-pro__text::before, [data-app-idle] .dossier-pro__text::after { animation-play-state: paused; }
+
+/* ============ Экономия процессора ============
+   Анимации идут с частотой монитора; шаги (steps) из 0.2.23 давали рваное движение — убраны. */
+/* луч-развёртка через всё окно — только на «Максимуме» */
+.fx-beam { display: none; }
+[data-fx-level="max"] .fx-beam { display: block; }
+/* «Минимум» — фон неподвижен; окно в фоне — сетка тоже на паузе */
+[data-fx-level="min"] .launcher-grid-pan { animation: none !important; }
+.fx-paused .launcher-grid-pan, [data-app-idle] .launcher-grid-pan { animation-play-state: paused; }
+
+/* Вместе с полосой приостанавливаем смену слайдов, сохраняя позицию до возврата. */
+.store-hero[data-offscreen] :is(.hero-progress, .hero-kenburns, .hero-glow, .hero-keyart-float, .hero-keyart-glint),
+.store-hero[data-offscreen] .hero-scan::after,
+:root[data-decor-quiet] .hero-progress,
+:root[data-game-active] .hero-progress,
+:root[data-call-expanded] main :is(.hero-progress, .hero-scan, .hero-thumb) {
+  animation-play-state: paused !important;
+}
+:root:is([data-decor-quiet], [data-game-active], [data-call-active]) :is(
+  .hero-kenburns, .hero-keyart-glint, .hero-keyart-float, .hero-glow,
+  .fx-layer, .fx-layer *, .launcher-grid-pan, .hl-snow i, .hl-garland span,
+  .nav-pro, .nav-pro__icon, .tl-rank-glow.pulse, .tl-rank-radiance,
+  .tl-live-dot, .tl-hot, .tl-badge-pulse, .tl-grad-text, .tl-sweep-bg,
+  .pf-hue, .pf-flicker, .pf-glitch, .pf-flow, .pro-nick-anim,
+  .dossier-pro__star, .dossier-pro__text, .avatar-frame-art.animate-pulse
+),
+:root:is([data-decor-quiet], [data-game-active], [data-call-active]) :is(
+  .nav-pro__text, .tl-glitch-title, .pf-spin, .tl-rank-glow.pulse, .dossier-pro__text, .fx-layer *
+)::before,
+:root:is([data-decor-quiet], [data-game-active], [data-call-active]) :is(
+  .fx-nav-line, .nav-pro, .nav-pro__text, .tl-glitch-title, .tl-sec-head .bar,
+  .tl-sec-head .line, .tl-prog .f, .tl-st.ok .led, .fx-presence, .tl-shine,
+  .tl-ticker .live, .hero-scan, .tl-rank-glow.pulse, .dossier-pro, .dossier-pro__text, .fx-layer *
+)::after {
+  animation-play-state: paused !important;
+}

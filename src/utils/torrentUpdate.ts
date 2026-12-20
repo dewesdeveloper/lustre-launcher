@@ -11,6 +11,7 @@ import { nativeNotify } from './nativeNotify';
 import { showUninstallResult } from './uninstallResult';
 import type { InstalledGame } from '../pages/market/types';
 import { newerInChain, orderNewestFirst } from './sourceVersions';
+import { deviceStorage } from './deviceStorage';
 
 type Source = {
   id?: number; kind?: string; label?: string; magnet_uri?: string; size?: string;
@@ -30,12 +31,12 @@ type UpdRec = { oldId: string; hash: string; at: number };
 
 function read<T>(key: string): Record<string, T> {
   try {
-    const v = JSON.parse(localStorage.getItem(key) || '{}');
+    const v = JSON.parse(deviceStorage.getItem(key) || '{}');
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   } catch { return {}; }
 }
 function write(key: string, v: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }
+  try { deviceStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }
 }
 
 /** info-hash из magnet-ссылки (hex или base32), в нижнем регистре; '' — не magnet */

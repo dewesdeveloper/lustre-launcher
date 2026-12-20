@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import api from '../api';
+import { RecentGames } from './recentGames';
 
 // Примерное время установки. Тихий установщик репака не сообщает прогресс — видно только, сколько
 // уже записано в папку игры. Сколько всего будет, берём из требований игры («Место на диске»),
 // а если их нет — размер загрузки × степень сжатия репака. Скорость — по записи за последнюю минуту.
 
 /** Репаки сжаты примерно вдвое: 56 ГБ раздачи GTA V → ~105 ГБ игры */
-const REPACK_RATIO = 1.8;
+export const REPACK_RATIO = 1.8;
 /** Скорость считаем по последним секундам: распаковка идёт рывками */
 const WINDOW_MS = 60_000;
 /** Раньше этого время не показываем — первые секунды скорость скачет */
@@ -22,7 +23,7 @@ export function parseStorage(text?: string | null): number | null {
   return n > 0 ? Math.round(n * mul) : null;
 }
 
-const storageCache = new Map<number, Promise<number | null>>();
+const storageCache = new RecentGames<Promise<number | null>>(256);
 
 /** Место на диске из требований игры каталога (берём большее из минимальных и рекомендуемых) */
 export function catalogInstallSize(catalogId: number): Promise<number | null> {

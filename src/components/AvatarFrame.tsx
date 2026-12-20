@@ -53,7 +53,7 @@ export default function AvatarFrame({ avatarUrl, frameId, frameUrl, size = 'larg
 
   return (
     <div className={`relative ${box} shrink-0 ${radius} flex items-center justify-center ${custom ? '' : preset.glow} ${className}`}>
-      {!custom && <div className={`absolute inset-0 ${radius} overflow-hidden ${preset.class}`} style={preset.style} />}
+      {!custom && <div className={`absolute inset-0 ${radius} overflow-hidden avatar-frame-art ${preset.class}`} style={preset.style} />}
 
       <div className={`absolute ${nano ? 'inset-[2px]' : 'inset-[3px]'} ${radius} z-10 overflow-hidden bg-[#1a1926]`}>
         <img src={avatarUrl || 'https://api.dicebear.com/7.x/avataaars/svg?seed=Moby'} alt="" className="h-full w-full object-cover" />

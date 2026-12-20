@@ -109,7 +109,8 @@ async function moveGames(onProgress = () => {}) {
         }
         const lnk = desktopShortcut(g.name)
         const exe = idx >= 0 ? list[idx].exePath : null
-        if (exe && fs.existsSync(lnk)) await installer.createDesktopShortcut(g.name, exe)
+        const via = exe ? await require('./japanLocale.cjs').shortcutTarget(list[idx]) : null
+        if (exe && fs.existsSync(lnk)) await installer.createDesktopShortcut(g.name, exe, via)
         result.moved.push({ name: g.name, path: dest })
       } catch (err) {
         console.warn('[GamesMove]', g.name, err?.message || err)

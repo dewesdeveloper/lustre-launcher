@@ -32,7 +32,7 @@ function LauncherBackdrop() {
         </div>
 
         {bg.isVideo && (
-          <video
+          <video data-game-decor="" data-ambient-video=""
             ref={videoRef}
             src={bg.url}
             autoPlay

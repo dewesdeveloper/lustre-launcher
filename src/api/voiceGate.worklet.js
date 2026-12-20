@@ -25,8 +25,10 @@ class LustreVoiceGate extends AudioWorkletProcessor {
     this.sinceAbove = Infinity;
     this.gain = 0;
     this.blocks = 0;
+    this.reportLevel = false;
     this.port.onmessage = (e) => {
       const d = e.data || {};
+      if (typeof d.reportLevel === 'boolean') this.reportLevel = d.reportLevel;
       if (d.mode === 'vad' || d.mode === 'open' || d.mode === 'closed') this.mode = d.mode;
       if (typeof d.auto === 'boolean') this.auto = d.auto;
       if (typeof d.thresholdDb === 'number') this.thresholdDb = d.thresholdDb;
@@ -82,6 +84,8 @@ class LustreVoiceGate extends AudioWorkletProcessor {
     for (let c = 0; c < output.length; c++) {
       const src = input[c] || ch;
       const out = output[c];
+      if (from === 1 && this.gain === 1) { out.set(src); continue; }
+      if (from === 0 && this.gain === 0) { out.fill(0); continue; }
       let g = from;
       for (let i = 0; i < out.length; i++) {
         g += step;
@@ -89,7 +93,7 @@ class LustreVoiceGate extends AudioWorkletProcessor {
       }
     }
 
-    if (++this.blocks >= 16) {
+    if (this.reportLevel && ++this.blocks >= 16) {
       this.blocks = 0;
       this.port.postMessage({ db: this.levelDb, threshold: thr, open: this.open });
     }

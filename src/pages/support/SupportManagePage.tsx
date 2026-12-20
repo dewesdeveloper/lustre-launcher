@@ -8,6 +8,7 @@ import {
   getManageTickets, getTicket, claimTicket, setTicketStatus, addTicketMessage,
   editSupportMessage, deleteSupportMessage,
 } from '../../api/support';
+import { likeTicket } from '../../api/support';
 import type { SupportTicket, TicketStatus } from '../../api/support';
 import { TicketChat } from './components/TicketChat';
 import { TicketStatusActions } from './components/TicketStatusActions';
@@ -79,6 +80,15 @@ export default function SupportManagePage() {
     if (!detail) return;
     setBusy(true);
     try { await claimTicket(detail.id); await refreshDetail(); } catch { /* ignore */ } finally { setBusy(false); }
+  };
+
+  const [likeBusy, setLikeBusy] = useState(false);
+  const toggleLike = async () => {
+    if (!detail || likeBusy) return;
+    setLikeBusy(true);
+    try { setDetail(await likeTicket(detail.id, !detail.liked_at)); }
+    catch (e: any) { dlg.alert({ title: 'Ошибка', message: e?.response?.data?.error || 'Не удалось поставить лайк', danger: true }); }
+    finally { setLikeBusy(false); }
   };
 
   const changeStatus = async (s: TicketStatus) => {
@@ -163,6 +173,8 @@ export default function SupportManagePage() {
         busy={busy}
         onEditMessage={editMessage}
         onDeleteMessage={(id) => { void deleteMessage(id); }}
+        onLike={() => { void toggleLike(); }}
+        likeBusy={likeBusy}
         statusActions={detail ? (
           <TicketStatusActions
             ticket={detail}

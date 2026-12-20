@@ -19,6 +19,7 @@ import FramePickerSection from './components/FramePickerSection';
 import NickStyleSection from './components/NickStyleSection';
 import LayoutEditor from './components/LayoutEditor';
 import BannerPickerSection from './components/BannerPickerSection';
+import { bannerKey, readBannerView, type BannerView } from '../../utils/bannerView';
 import ThemePickerSection from './components/ThemePickerSection';
 import ShowcaseSection from './components/ShowcaseSection';
 import TagsEditor from './components/TagsEditor';
@@ -77,7 +78,12 @@ export default function EditProfilePage() {
   }, [urlTab, location.key]);
   const closeBuilder = useCallback(() => setBuilderOpen(false), []);
   const initialForm = useMemo(() => buildForm(user), [user]);
-  const dirty = useMemo(() => JSON.stringify(formData) !== JSON.stringify(initialForm), [formData, initialForm]);
+  const [positions, setPositions] = useState<Record<string, BannerView>>({});
+  const positionKey = useMemo(() => bannerKey(user?.id ?? 0, formData.banner_url), [user?.id, formData.banner_url]);
+  const view = positions[positionKey] ?? readBannerView(positionKey);
+  const profileDirty = useMemo(() => JSON.stringify(formData) !== JSON.stringify(initialForm), [formData, initialForm]);
+  const dirty = profileDirty || Object.keys(positions).length > 0;
+  useEffect(() => { setPositions({}); }, [user?.id]);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -174,13 +180,19 @@ export default function EditProfilePage() {
     if (saving) return;
     setSaving(true);
     try {
-      const res = await api.put('/user/update', formData);
+      if (profileDirty) {
+        const res = await api.put('/user/update', formData);
 
-      // Обновляем состояние в Context, чтобы изменения применились везде сразу;
-      // со страницы не уходим — пользователь продолжает редактировать
-      justSavedRef.current = true;
-      updateProfile(res.data);
-      images.commit({ avatar_url: formData.avatar_url, banner_url: formData.banner_url });
+        // Обновляем состояние в Context, чтобы изменения применились везде сразу;
+        // со страницы не уходим — пользователь продолжает редактировать
+        justSavedRef.current = true;
+        updateProfile(res.data);
+        images.commit({ avatar_url: formData.avatar_url, banner_url: formData.banner_url });
+      }
+      for (const [key, position] of Object.entries(positions)) {
+        localStorage.setItem(key, JSON.stringify(position));
+      }
+      setPositions({});
       setSaved(true);
     } catch (e: any) {
       justSavedRef.current = false;
@@ -191,6 +203,7 @@ export default function EditProfilePage() {
   };
 
   const handleReset = () => {
+    setPositions({});
     images.discardDrafts();
     setFormData(initialForm);
     setSaved(false);
@@ -312,6 +325,8 @@ export default function EditProfilePage() {
                 </div>
                 <div id="sec-banner" className="scroll-mt-24">
                   <BannerPickerSection
+                    view={view}
+                    change={next => setPositions(prev => ({ ...prev, [positionKey]: next }))}
                     userId={user.id}
                     formData={formData}
                     setFormData={setFormData}
@@ -374,7 +389,7 @@ export default function EditProfilePage() {
           {activeTab !== 'page' && (
           <aside className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-24">
             <ProfilePreviewCard
-              profile={{ ...user.profile, ...formData }}
+              profile={{ ...user.profile, ...formData, bannerView: view }}
               onAvatarClick={() => pickImage('avatar')}
               onBannerClick={() => pickImage('banner')}
               uploadingAvatar={images.uploading.avatar}

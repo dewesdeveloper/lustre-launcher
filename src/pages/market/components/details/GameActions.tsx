@@ -12,6 +12,7 @@ import { useDialog } from '../../../../components/Dialogs';
 import { useAuth } from '../../../../context/AuthContext';
 import { downloadWindowsUrl } from '../../../../utils/downloads';
 import { reportDownload } from '../../../../api/downloadStats';
+import { checkSpaceForDownload, shortageMessage } from '../../../../utils/spaceCheck';
 import { markAutoInstall } from '../../../../context/InstallFlowContext';
 import { rememberItchDownload } from '../../../../utils/itchUpdate';
 import { rememberTorrentDownload } from '../../../../utils/torrentUpdate';
@@ -19,6 +20,7 @@ import { useGameDownload } from '../../../../hooks/useGameDownload';
 import GameInstallButton from '../../../../components/GameInstallButton';
 import { addToWishlist, getWishlist, removeGameFromWishlist, WISHLIST_CHANGED } from '../../../../api/wishlist';
 import { isF95Source, confirmF95Download } from '../../../../utils/f95Source';
+import { needsJapanLocale } from '../../../../utils/japanLocale';
 
 interface GameActionsProps {
   game: Game;
@@ -177,12 +179,27 @@ const GameActions: React.FC<GameActionsProps> = ({
       }
     }
 
+    // Хватит ли места на загрузку и установку — спрашиваем до того, как часы уйдут на скачивание
+    if (electron && (kind === 'torrent' || kind === 'direct')) {
+      const shortage = await checkSpaceForDownload(game, source.size, kind);
+      if (shortage) {
+        const go = await dlg.confirm({
+          title: 'Может не хватить места',
+          message: shortageMessage(shortage),
+          confirmText: 'Всё равно скачать',
+          danger: true,
+        });
+        if (!go) return;
+      }
+    }
+
     if (kind === 'torrent' && electron?.torrentAdd) {
       setStarting(true);
       const res = await electron.torrentAdd({
         magnetURI: locator,
         gameId: game.ID,
         gameTitle: game.title,
+        japanLocale: needsJapanLocale(source),
       }).finally(() => setStarting(false));
       // Обе ошибки (нет qB и нет встроенного движка) должны быть видны —
       // иначе пользователь попадает в пустые «Загрузки» без объяснений
@@ -209,6 +226,7 @@ const GameActions: React.FC<GameActionsProps> = ({
         gameTitle: game.title,
         filename: downloadName,
         refreshFrom: itchPage.current,
+        japanLocale: needsJapanLocale(source),
       }).finally(() => setStarting(false));
       if (res?.error) {
         await dlg.alert({ title: 'Скачивание недоступно', message: res.error, danger: true });
@@ -325,6 +343,7 @@ const GameActions: React.FC<GameActionsProps> = ({
           <Pencil size={14} /> Редактировать игру
         </button>
       )}
+      {canEdit && admin?.HideGameButton && <admin.HideGameButton game={game} onHidden={() => navigate('/admin/hidden-games')} />}
       {isAdmin && (
         <button
           onClick={handleDelete}

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Play, Sparkles } from 'lucide-react';
 import { gameBannerFallback, gameKeyArtUrl } from '../../../../utils/gameBanner';
 import { startCoverFlight } from '../../../../utils/coverFlight';
 import { releaseTime, stripHtml } from '../../constants';
+import { useGameMedia } from '../../../../api/gamePreview';
 
 interface StoreHeroProps {
   /** Игры каталога с уже применёнными фильтрами контента/возраста */
@@ -15,8 +16,8 @@ const SLIDES = 5;
 const AUTOPLAY_MS = 7000;
 
 /** Прямой видеофайл (Steam movie и т.п.) — YouTube в фоне не проигрываем */
-const directVideo = (game: any): string | null => {
-  const m = (Array.isArray(game?.media) ? game.media : []).find(
+const directVideo = (media: any[]): string | null => {
+  const m = media.find(
     (x: any) => x?.is_video && /\.(mp4|webm)(\?|$)/i.test(String(x.url || '')),
   );
   return m ? String(m.url) : null;
@@ -65,7 +66,9 @@ const HeroBackdrop = ({ game }: { game: any }) => {
  */
 const HeroKeyArt = ({ game, active }: { game: any; active: boolean }) => {
   const { src, onError } = useArt(game);
-  const video = useMemo(() => directVideo(game), [game]);
+  // в компактном каталоге медиа нет — догружаем, когда слайд на экране
+  const media = useGameMedia(game, active);
+  const video = useMemo(() => directVideo(media), [media]);
   const [playVideo, setPlayVideo] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   useEffect(() => {
@@ -80,7 +83,7 @@ const HeroKeyArt = ({ game, active }: { game: any; active: boolean }) => {
     <div className="hero-keyart tl-panel relative w-full aspect-[616/353] overflow-hidden">
       <img src={src} alt={game.title} draggable={false} onError={onError} className="absolute inset-0 w-full h-full object-cover" />
       {playVideo && video && (
-        <video
+        <video data-game-decor="" data-ambient-video=""
           src={video}
           muted
           autoPlay
@@ -104,10 +107,18 @@ const HeroKeyArt = ({ game, active }: { game: any; active: boolean }) => {
 export default function StoreHero({ games, onOpen }: StoreHeroProps) {
   // Набор слайдов фиксируем по id: фоновая догрузка каталога не должна сбрасывать баннер
   const picked = useMemo(() => {
-    return [...games]
-      .filter((g) => g && (g.banner_url || g.header_image))
-      .sort((a, b) => (b.ID || 0) - (a.ID || 0))
-      .slice(0, SLIDES);
+    // Нужны только пять самых новых игр. Не копируем и не сортируем весь каталог.
+    const top: any[] = [];
+    for (const game of games) {
+      if (!game || !(game.banner_url || game.header_image)) continue;
+      const id = game.ID || 0;
+      if (top.length === SLIDES && id <= (top[SLIDES - 1].ID || 0)) continue;
+      let i = top.length;
+      while (i && (top[i - 1].ID || 0) < id) i--;
+      top.splice(i, 0, game);
+      if (top.length > SLIDES) top.pop();
+    }
+    return top;
   }, [games]);
   const pickedKey = picked.map((g) => g.ID).join(',');
   const slides = useMemo(() => picked, [pickedKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -121,6 +132,17 @@ export default function StoreHero({ games, onOpen }: StoreHeroProps) {
 
   const count = slides.length;
   const current = slides[Math.min(index, Math.max(0, count - 1))];
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { setInView(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      setInView(entries[entries.length - 1].isIntersecting);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [!!current]);
 
   const go = useCallback((next: number, d?: number) => {
     if (!count) return;
@@ -166,6 +188,7 @@ export default function StoreHero({ games, onOpen }: StoreHeroProps) {
   return (
     <section
       ref={rootRef}
+      data-offscreen={inView ? undefined : ''}
       className="store-hero tl-panel relative overflow-hidden mt-6 mb-10 select-none"
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={onLeave}
@@ -214,7 +237,7 @@ export default function StoreHero({ games, onOpen }: StoreHeroProps) {
               {/* парение — на своём слое: transform из CSS-анимации не должен
                   перебивать transform, которым motion анимирует смену слайда */}
               <div className="hero-keyart-float">
-                <HeroKeyArt game={current} active />
+                <HeroKeyArt game={current} active={inView} />
               </div>
             </motion.div>
           </AnimatePresence>

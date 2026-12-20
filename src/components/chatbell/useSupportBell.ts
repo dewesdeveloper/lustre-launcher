@@ -4,6 +4,7 @@ import { onChatEvent } from '../../api/chat';
 import { nativeNotify } from '../../utils/nativeNotify';
 import { playNotifSound } from '../../utils/notifyPrefs';
 import { BELL_REFRESH_EVENT } from '../../utils/bell';
+import { startPolling } from '../../utils/poll';
 
 const EMPTY: SupportBell = { replies: [], awaiting: 0, awaiting_latest: [] };
 const POLL_MS = 60_000;
@@ -57,12 +58,12 @@ export function useSupportBell(userId?: number, isStaff = false) {
     const onRefresh = () => load();
     window.addEventListener(BELL_REFRESH_EVENT, onRefresh);
     window.addEventListener('focus', onRefresh);
-    const poll = setInterval(load, POLL_MS);
+    const stopPoll = startPolling(load, POLL_MS);
     return () => {
       off();
       window.removeEventListener(BELL_REFRESH_EVENT, onRefresh);
       window.removeEventListener('focus', onRefresh);
-      clearInterval(poll);
+      stopPoll();
     };
   }, [userId, isStaff, load]);
 

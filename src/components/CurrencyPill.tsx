@@ -9,6 +9,7 @@ import { currencyWord } from '../utils/currency';
 import CurrencyIcon from './icons/CaratIcon';
 import Tooltip from './Tooltip';
 import CountUp from './CountUp';
+import { startPolling } from '../utils/poll';
 
 const nf = new Intl.NumberFormat('ru-RU');
 
@@ -34,13 +35,13 @@ export default function CurrencyPill() {
     const sync = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') refresh();
     };
-    const timer = setInterval(sync, 60_000);
+    const stopPoll = startPolling(sync, 60_000);
     window.addEventListener('focus', sync);
     // Баланс изменился (покупка/бонус/награда/подписка) — обновляем сразу,
     // не дожидаясь поллера
     window.addEventListener(SHOP_CHANGED_EVENT, sync);
     return () => {
-      clearInterval(timer);
+      stopPoll();
       window.removeEventListener('focus', sync);
       window.removeEventListener(SHOP_CHANGED_EVENT, sync);
     };

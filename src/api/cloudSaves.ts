@@ -47,14 +47,63 @@ export type SaveGameMeta = { savePaths: string[]; appId: string; gameDir: string
 const electronCS = () => (window as any).electron?.cloudSaves;
 export const cloudSavesAvailable = () => !!electronCS();
 
-const key = (gameId: number) => `lustre_cloud_save_${gameId}`;
+// Состояние на этом компьютере (папка, указанная вручную, автосинхронизация, отпечаток папки,
+// версия из облака) — в лаунчере это файл cloud-saves-state.json в папке данных
+// (electron/cloudSaveState.cjs). До 0.2.29 оно лежало в localStorage — переносится один раз.
+const LEGACY_PREFIX = 'lustre_cloud_save_';
+const LEGACY_NUDGE_KEY = 'lh:cloud-pro-nudge';
+const stateStore = () => electronCS()?.state as {
+  get: (id: number) => LocalState; set: (id: number, patch: Record<string, unknown>) => LocalState; forget: (id: number) => boolean;
+  nudgeGet: () => { last?: number; count?: number }; nudgeSet: (n: { last?: number; count?: number }) => unknown;
+  migrated: () => boolean; importLegacy: (games: Record<string, unknown>, nudge: unknown) => number;
+} | undefined;
+
+const readJson = (k: string) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+
+let migrationDone = false;
+function migrateLegacy() {
+  if (migrationDone) return;
+  migrationDone = true;
+  const store = stateStore();
+  if (!store) return;
+  try {
+    if (!store.migrated()) {
+      const games: Record<string, unknown> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(LEGACY_PREFIX)) games[k.slice(LEGACY_PREFIX.length)] = readJson(k);
+      }
+      store.importLegacy(games, readJson(LEGACY_NUDGE_KEY));
+    }
+    // перенесено (сейчас или в прошлый раз) — старые ключи больше не нужны
+    const old: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(LEGACY_PREFIX) || k === LEGACY_NUDGE_KEY) old.push(k);
+    }
+    for (const k of old) localStorage.removeItem(k);
+  } catch (e) {
+    console.warn('[cloud-saves] перенос состояния из localStorage:', e);
+  }
+}
+
 export function localState(gameId: number): LocalState {
-  try { return JSON.parse(localStorage.getItem(key(gameId)) || '{}') || {}; } catch { return {}; }
+  const store = stateStore();
+  if (!store) return {};
+  migrateLegacy();
+  try { return store.get(gameId) || {}; } catch { return {}; }
 }
 export function setLocalState(gameId: number, patch: Partial<LocalState>) {
-  const next = { ...localState(gameId), ...patch };
-  try { localStorage.setItem(key(gameId), JSON.stringify(next)); } catch { /* приватный режим */ }
-  return next;
+  const store = stateStore();
+  if (!store) return { ...patch };
+  migrateLegacy();
+  // undefined — «удалить поле»: передаём null, чтобы оно точно дошло через IPC
+  const wire = Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === undefined ? null : v]));
+  try { return store.set(gameId, wire); } catch { return { ...localState(gameId), ...patch }; }
+}
+/** Игру убрали из библиотеки — её настройки облачных сохранений на этом ПК не нужны */
+export function forgetLocalState(gameId: number) {
+  try { stateStore()?.forget(gameId); } catch { /* не критично */ }
 }
 
 export const formatBytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} ГБ` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
@@ -184,22 +233,22 @@ export async function beforeLaunch(gameId: number, gameDir: string, confirm: Con
 }
 
 // Подсказка «сохранения не в облаке» для игроков без Pro: не чаще раза в 5 дней и не больше 3 раз
-const NUDGE_KEY = 'lh:cloud-pro-nudge';
 const NUDGE_GAP_MS = 5 * 24 * 3600_000;
 const NUDGE_MAX = 3;
 
 function nudgeDue(): boolean {
   try {
-    const n = JSON.parse(localStorage.getItem(NUDGE_KEY) || '{}') as { last?: number; count?: number };
+    migrateLegacy();
+    const n = stateStore()?.nudgeGet() || {};
     return (n.count || 0) < NUDGE_MAX && Date.now() - (n.last || 0) > NUDGE_GAP_MS;
   } catch { return true; }
 }
 
 function markNudged() {
   try {
-    const n = JSON.parse(localStorage.getItem(NUDGE_KEY) || '{}') as { count?: number };
-    localStorage.setItem(NUDGE_KEY, JSON.stringify({ last: Date.now(), count: (n.count || 0) + 1 }));
-  } catch { /* localStorage недоступен — просто не запоминаем */ }
+    const n = stateStore()?.nudgeGet() || {};
+    stateStore()?.nudgeSet({ last: Date.now(), count: (n.count || 0) + 1 });
+  } catch { /* не запомнили — подсказка может показаться лишний раз */ }
 }
 
 /** Итог после закрытия игры: proNudge — сохранения есть, но без Pro они только на этом ПК */

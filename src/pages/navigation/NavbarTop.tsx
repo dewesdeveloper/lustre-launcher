@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, Download, Menu as MenuIcon, MessageCircle, PictureInPicture } from 'lucide-react';
+import { ChevronDown, Download, Gamepad2, Menu as MenuIcon, MessageCircle, PictureInPicture } from 'lucide-react';
 import { ChatBell } from '../../components/ChatBell';
 import CurrencyPill from '../../components/CurrencyPill';
 import NavProChip from '../../components/NavProChip';
@@ -13,6 +13,7 @@ import { openChatWindow } from '../../utils/openChat';
 import { canModerate } from '../../utils/roles';
 import { downloadWindowsUrl } from '../../utils/downloads';
 import { admin } from '../../admin';
+import { openBigPicture } from '../bigpicture/store';
 import { LogoMenu } from './components/LogoMenu';
 import { ProfileMenu } from './components/ProfileMenu';
 import { WindowControls } from './components/WindowControls';
@@ -28,6 +29,8 @@ const NO_DRAG = { WebkitAppRegion: 'no-drag' } as CSSProperties;
 type Bridge = { toggleOverlay?: () => Promise<boolean> };
 const bridge = (window as { electron?: Bridge }).electron;
 const IS_WEB = !bridge;
+// Big Picture — в лаунчере; на сайте только при разработке (запускать игры сайт не умеет)
+const BIG_PICTURE = !IS_WEB || import.meta.env.DEV;
 
 const ICON_BTN = 'w-8 h-7 flex items-center justify-center rounded transition-colors cursor-pointer';
 
@@ -162,6 +165,13 @@ export const NavbarTop = () => {
                   <Tooltip label={overlay ? 'Выйти из оверлея' : 'Режим оверлея'} hint="Панель поверх всех окон" align="right">
                     <button type="button" onClick={toggleOverlay} className={`${ICON_BTN} ${overlay ? 'bg-accent/10 text-accent' : 'text-pearl/60 hover:text-violet'}`}>
                       <PictureInPicture size={14} />
+                    </button>
+                  </Tooltip>
+                )}
+                {BIG_PICTURE && (
+                  <Tooltip label="Big Picture" hint="Полноэкранный режим для геймпада и телевизора" align="right">
+                    <button type="button" onClick={openBigPicture} className={`${ICON_BTN} text-pearl/60 hover:text-accent`} aria-label="Режим Big Picture">
+                      <Gamepad2 size={15} />
                     </button>
                   </Tooltip>
                 )}

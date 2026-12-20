@@ -16,7 +16,15 @@ export type RemoteInstallCommand = {
 /** Состояние перехода на страницу игры: страница сама запустит загрузку */
 export type RemoteInstallState = { remoteInstall: RemoteInstallCommand };
 
+/** Событие окна с итогом локальной команды (Big Picture): detail — { installId, status, error } */
+export const LOCAL_INSTALL_STATUS_EVENT = 'lh-local-install-status';
+
 export function reportRemoteInstall(installId: number, status: 'started' | 'failed', error = '') {
+  // Отрицательный id — команда этого же лаунчера (Big Picture), а не телефона: на сервер не шлём
+  if (installId <= 0) {
+    window.dispatchEvent(new CustomEvent(LOCAL_INSTALL_STATUS_EVENT, { detail: { installId, status, error } }));
+    return;
+  }
   sendWS({ type: 'remote.install.status', install_id: installId, status, error: error.slice(0, 300) }, { queue: true });
 }
 

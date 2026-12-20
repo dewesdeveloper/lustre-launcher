@@ -2,21 +2,15 @@
 /**
  * Деплой web-версии на сервер статикой.
  *
- * Собирает dist-web (npm run build:web: абсолютные пути и SEO-страницы; dist с
- * относительными путями — для лаунчера), упаковывает в tar.gz, копирует на сервер
- * и атомарно подменяет каталог /var/www/lustre:
- *   1. распаковка в /var/www/lustre.next
- *   2. старый каталог → /var/www/lustre.prev
- *   3. .next → /var/www/lustre
+ * Собирает dist-web и передаёт файлы ограниченной команде SSH.
  *
  * Переменные окружения (по умолчанию — production):
  *   WEB_SSH       — ssh-подключение, например deploy@example.com (обязательно; можно задать
  *                   в scripts/deploy.local.json: { "ssh": "…" } — файл не коммитится)
- *   WEB_SSH_KEY   — путь к ключу  (default: ~/.ssh/id_ed25519)
- *   WEB_DIR       — каталог на сервере (default: /var/www/lustre)
+ *   WEB_SSH_KEY   — путь к ключу  (default: ~/.ssh/lustre_publish_202612)
  *   WEB_SKIP_BUILD=1 — не запускать сборку (использовать готовый dist-web)
  *
- * Требования на машине: ssh/scp (OpenSSH) и tar (есть в Windows 10+).
+ * Требования на машине: ssh (OpenSSH) и tar (есть в Windows 10+).
  */
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
@@ -31,11 +25,8 @@ if (!SSH) {
   console.error('Не задан сервер: WEB_SSH=user@host или scripts/deploy.local.json { "ssh": "user@host" }');
   process.exit(1);
 }
-const KEY = process.env.WEB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519');
-const REMOTE_DIR = process.env.WEB_DIR || '/var/www/lustre';
-// Путь относительно корня проекта: GNU tar и scp (Git Bash) принимают «C:\…» за адрес хоста
-const ARCHIVE = 'lustre-web.tar.gz';
-const ARCHIVE_PATH = path.join(ROOT, ARCHIVE);
+const KEY = process.env.WEB_SSH_KEY || path.join(os.homedir(), '.ssh', 'lustre_publish_202612');
+if (process.env.WEB_DIR && process.env.WEB_DIR !== '/var/www/lustre') throw Error('Unsupported WEB_DIR');
 
 function sh(cmd, args) {
   console.log(`> ${cmd} ${args.join(' ')}`);
@@ -54,26 +45,4 @@ if (!fs.existsSync(path.join(ROOT, 'dist-web', 'index.html'))) {
   process.exit(1);
 }
 
-// 2. Архив (tar — содержимое dist-web без самой папки)
-try { fs.rmSync(ARCHIVE_PATH, { force: true }); } catch { /* ignore */ }
-sh('tar', ['-czf', ARCHIVE, '-C', 'dist-web', '.']);
-
-// 3. Копирование архива
-sh('scp', ['-i', KEY, '-o', 'StrictHostKeyChecking=no', ARCHIVE, `${SSH}:/tmp/lustre-web.tar.gz`]);
-
-// 4. Распаковка + атомарная подмена каталога на сервере
-const remote = [
-  'set -e',
-  `rm -rf ${REMOTE_DIR}.next`,
-  `mkdir -p ${REMOTE_DIR}.next`,
-  'tar -xzf /tmp/lustre-web.tar.gz -C ' + REMOTE_DIR + '.next',
-  `rm -rf ${REMOTE_DIR}.prev`,
-  `[ -d ${REMOTE_DIR} ] && mv ${REMOTE_DIR} ${REMOTE_DIR}.prev || true`,
-  `mv ${REMOTE_DIR}.next ${REMOTE_DIR}`,
-  'rm -f /tmp/lustre-web.tar.gz',
-  `echo "deployed to ${REMOTE_DIR}"`,
-].join(' && ');
-sh('ssh', ['-i', KEY, '-o', 'StrictHostKeyChecking=no', SSH, remote]);
-
-try { fs.rmSync(ARCHIVE_PATH, { force: true }); } catch { /* ignore */ }
-console.log('Готово: web-версия обновлена на сервере.');
+require('./restricted-upload.cjs')({ ssh: SSH, key: KEY }, 'web', path.join(ROOT, 'dist-web'), ['.']);

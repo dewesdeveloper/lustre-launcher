@@ -1,3 +1,4 @@
+import SettingsRange from '../../../components/SettingsRange';
 import { useState } from 'react';
 import { nativeNotify } from '../../../utils/nativeNotify';
 import {
@@ -118,15 +119,14 @@ export default function NotificationsTab() {
               <span className="tl-term text-[16px] tl-muted">Громкость</span>
               <span className="tl-term text-[17px] tl-pink tabular-nums">{p.volume}%</span>
             </div>
-            <input
-              type="range"
+            <SettingsRange
               min={0}
               max={100}
               step={5}
               value={p.volume}
               onChange={(e) => setNotifyPrefs({ volume: Number(e.target.value) })}
               onPointerUp={() => playNotifSound()}
-              className="w-full accent-[color:var(--color-accent)] cursor-pointer"
+              className="w-full"
             />
           </div>
           <SettingsToggle

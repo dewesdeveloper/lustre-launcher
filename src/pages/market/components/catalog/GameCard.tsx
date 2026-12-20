@@ -8,6 +8,21 @@ interface GameCardProps {
   game: any;
   onClick: () => void;
   view?: 'grid' | 'list';
+  /** Место в «Лучших» */
+  place?: number;
+}
+
+const RATING_SITE: Record<string, string> = { steam: 'Steam', f95: 'F95', itch: 'itch.io' };
+
+/** Оценка с площадки: [steam, 92] → «Steam 92%», [f95, 46] → «F95 4.6★» */
+export function ratingBadge(rating: unknown): { text: string; title: string } | null {
+  if (!Array.isArray(rating) || rating.length < 2) return null;
+  const [site, value] = rating as [string, number];
+  const name = RATING_SITE[site];
+  if (!name || !Number.isFinite(value) || value <= 0) return null;
+  return site === 'steam'
+    ? { text: `${name} ${value}%`, title: `${value}% положительных отзывов в Steam` }
+    : { text: `${name} ${(value / 10).toFixed(1)}★`, title: `Оценка ${(value / 10).toFixed(1)} из 5 на ${name}` };
 }
 
 // Обложка с заглушкой: битая ссылка не должна оставлять пустую рамку со значком браузера
@@ -37,7 +52,7 @@ function tagsThatFit(tags: any[]): any[] {
   return shown;
 }
 
-const GameCard = ({ game, onClick, view = 'grid' }: GameCardProps) => {
+const GameCard = ({ game, onClick, view = 'grid', place }: GameCardProps) => {
   // stripHtml создаёт DOM-узел — не повторяем на каждый рендер
   const description = useMemo(() => (game.description ? stripHtml(game.description) : ''), [game.description]);
   const releaseYear = useMemo(() => {
@@ -62,10 +77,13 @@ const GameCard = ({ game, onClick, view = 'grid' }: GameCardProps) => {
     },
   };
 
+  const rating = ratingBadge(game.rating);
   const badges = (
     <>
       {game.age_rating && <span className="tl-chip age">{game.age_rating}</span>}
       {game.is_adult && <span className="tl-chip nsfw">NSFW</span>}
+      {place != null && <span className="tl-chip place" title={`${place}-е место в «Лучших»`}>#{place}</span>}
+      {rating && <span className="tl-chip score" title={rating.title}>{rating.text}</span>}
     </>
   );
 

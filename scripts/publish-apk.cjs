@@ -59,7 +59,7 @@ function mirrorTarget() {
   let local = {};
   try { local = JSON.parse(fs.readFileSync(path.join(__dirname, 'deploy.local.json'), 'utf8')); } catch { /* нет файла */ }
   const ssh = process.env.WEB_SSH || local.ssh;
-  const key = process.env.WEB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_ed25519');
+  const key = process.env.WEB_SSH_KEY || path.join(os.homedir(), '.ssh', 'lustre_publish_202612');
   return ssh ? { ssh, key } : null;
 }
 
@@ -70,7 +70,7 @@ function mirror(file, size) {
     console.warn('  зеркало пропущено: не задан сервер (WEB_SSH или scripts/deploy.local.json)');
     return;
   }
-  const DIR = '/var/www/lustre-updates/android';
+
   const name = `Lustre-${versionCode}.apk`;
   let notes = '';
   try { notes = fs.readFileSync(path.join(MOBILE, 'release-notes.md'), 'utf8').trim().slice(0, 4000); } catch { /* без описания */ }
@@ -84,26 +84,8 @@ function mirror(file, size) {
   const json = path.join(tmpDir, 'latest.json');
   fs.copyFileSync(file, apkCopy);
   fs.writeFileSync(json, JSON.stringify(manifest, null, 2));
-  const base = ['-i', t.key, '-o', 'StrictHostKeyChecking=no', '-o', 'ConnectTimeout=25'];
-  const run = (cmd, a) => execFileSync(cmd, a, { stdio: 'inherit', cwd: tmpDir });
   try {
-    console.log(`> зеркало: https://lustrehub.pro/updates/android/${name}`);
-    run('ssh', [...base, t.ssh, `mkdir -p ${DIR}/.incoming`]);
-    for (let i = 1; ; i++) {
-      // относительные имена: scp из Git Bash принимает «C:\…» за адрес хоста
-      try { run('scp', [...base, name, 'latest.json', `${t.ssh}:${DIR}/.incoming/`]); break; } catch (e) {
-        if (i === 4) throw e;
-        console.warn(`  повтор копирования на сервер (${i}/3)`);
-      }
-    }
-    // APK, потом манифест; из старых сборок оставляем одну предыдущую
-    run('ssh', [...base, t.ssh, [
-      `cd ${DIR}`,
-      `mv -f .incoming/${name} .`,
-      'mv -f .incoming/latest.json latest.json',
-      'ls -1t Lustre-*.apk | tail -n +3 | xargs -r rm -f',
-      'chmod -R a+rX .',
-    ].join(' && ')]);
+    require('./restricted-upload.cjs')(t, 'android', tmpDir, [name, 'latest.json']);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

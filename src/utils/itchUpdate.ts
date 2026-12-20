@@ -5,6 +5,7 @@
 
 import type { GameItchSync, InstalledGame } from '../pages/market/types';
 import { showUninstallResult } from './uninstallResult';
+import { deviceStorage } from './deviceStorage';
 
 type GameLike = { ID: number; sources?: { kind?: string; url?: string }[]; itch_sync?: GameItchSync };
 type InstalledLike = { exePath: string | null; installedAt?: number };
@@ -19,12 +20,12 @@ type UpdRec = { oldId: string; to: string; at: number };
 
 function read<T>(key: string): Record<string, T> {
   try {
-    const v = JSON.parse(localStorage.getItem(key) || '{}');
+    const v = JSON.parse(deviceStorage.getItem(key) || '{}');
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   } catch { return {}; }
 }
 function write(key: string, v: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }
+  try { deviceStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }
 }
 
 // Номер версии в имени файла: «RoF-CatFemboy-0.2.2-public.zip» → 0.2.2, «Snapshot V0.9975.zip» → 0.9975

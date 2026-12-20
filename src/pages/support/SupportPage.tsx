@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { notifyBellRefresh } from '../../utils/bell';
 import { useAuth } from '../../context/AuthContext';
@@ -11,6 +11,8 @@ import { SupportHub } from './components/SupportHub';
 import { TicketForm, TOPICS } from './components/TicketForm';
 import { TicketsList } from './components/TicketsList';
 import { TicketChat } from './components/TicketChat';
+import { SupportLikeBurst, likeNotSeen, markLikeSeen } from './components/SupportLikeBurst';
+import { onChatEvent } from '../../api/chat';
 
 export default function SupportPage() {
   const navigate = useNavigate();
@@ -55,6 +57,15 @@ export default function SupportPage() {
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [detail?.messages?.length, detailLoading]);
 
+  // Лайк от поддержки: анимация на весь экран при открытии тикета (один раз на каждый лайк)
+  const [likeBurst, setLikeBurst] = useState(false);
+  const endLikeBurst = useCallback(() => setLikeBurst(false), []);
+  useEffect(() => {
+    if (!detail?.liked_at || detail.user_id !== user?.id || !likeNotSeen(detail.id, detail.liked_at)) return;
+    markLikeSeen(detail.id, detail.liked_at);
+    setLikeBurst(true);
+  }, [detail?.id, detail?.liked_at, detail?.user_id, user?.id]);
+
   const openTicket = async (id: number) => {
     setOpenId(id);
     setDetailLoading(true);
@@ -79,6 +90,15 @@ export default function SupportPage() {
     setDetail(await getTicket(openId));
     loadList();
   };
+
+  // лайк поставили, пока обращение открыто, — показать сразу
+  const openIdRef = useRef(openId);
+  openIdRef.current = openId;
+  useEffect(() => onChatEvent((data: any) => {
+    const id = openIdRef.current;
+    if (data?.type !== 'support.like' || id === null || data.ticket_id !== id) return;
+    getTicket(id).then((t) => { if (openIdRef.current === id) setDetail(t); }).catch(() => {});
+  }), []);
 
   const handleSubmit = async () => {
     setFormError('');
@@ -130,6 +150,8 @@ export default function SupportPage() {
   /* ===================== ДИАЛОГ ===================== */
   if (openId !== null) {
     return (
+      <>
+      {likeBurst && <SupportLikeBurst onDone={endLikeBurst} />}
       <TicketChat
         ticket={detail}
         loading={detailLoading}
@@ -143,7 +165,9 @@ export default function SupportPage() {
         busy={replyBusy}
         onClose={doClose}
         bottomRef={bottomRef}
+        onReplayLike={() => setLikeBurst(true)}
       />
+      </>
     );
   }
 

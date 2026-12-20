@@ -116,12 +116,12 @@ export function useProfileImages(
     }
   }, []);
 
-  const closeCropper = useCallback(() => {
-    setCropping((c) => {
-      if (c?.revoke) URL.revokeObjectURL(c.src);
-      return null;
-    });
-  }, []);
+  // Смена изображения и уход со страницы тоже завершают жизнь локального URL.
+  useEffect(() => {
+    if (!cropping?.revoke) return;
+    return () => URL.revokeObjectURL(cropping.src);
+  }, [cropping]);
+  const closeCropper = useCallback(() => setCropping(null), []);
 
   const confirmCrop = useCallback(async (blob: Blob) => {
     const c = cropping;

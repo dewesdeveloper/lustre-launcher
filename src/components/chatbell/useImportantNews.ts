@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../../api';
 import { onChatEvent } from '../../api/chat';
 import { nativeNotify } from '../../utils/nativeNotify';
+import { startPolling } from '../../utils/poll';
 
 export type ImportantNews = { id: number; title: string; preview: string; created_at: string };
 
@@ -33,7 +34,7 @@ export function useImportantNews(uid: number | undefined) {
     if (!uid) return;
     setSeen(readSeen(uid));
     load();
-    const timer = setInterval(load, 10 * 60 * 1000);
+    const stopPoll = startPolling(load, 10 * 60 * 1000);
     const off = onChatEvent((data: any) => {
       if (data?.type !== 'news.important' || !data.news) return;
       const n = data.news as ImportantNews;
@@ -47,7 +48,7 @@ export function useImportantNews(uid: number | undefined) {
         kind: 'notify',
       });
     });
-    return () => { clearInterval(timer); off(); };
+    return () => { stopPoll(); off(); };
   }, [uid, load]);
 
   const unseen = useMemo(() => items.filter((n) => !seen.has(n.id)), [items, seen]);

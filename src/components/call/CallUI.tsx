@@ -97,7 +97,7 @@ export function PersonTile({
       }`}
     >
       {cam ? (
-        <StreamVideo get={() => camera?.() ?? null} muted fit="cover" />
+        <StreamVideo stream={cam} muted fit="cover" />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center">
           <span
@@ -214,7 +214,7 @@ export function StreamTile({ label, get, big, mutedAudio = true, audioIdentity, 
       className="relative w-full h-full bg-black border border-[var(--line)] hover:border-[var(--line-2)] overflow-hidden group/t cursor-pointer"
       title={big ? 'Свернуть' : 'Развернуть трансляцию'}
     >
-      {s ? <StreamVideo get={get} muted={mutedAudio} fit="contain" zoomable={big} /> : (
+      {s ? <StreamVideo stream={s} muted={mutedAudio} fit="contain" zoomable={big} /> : (
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-pearl/72">
           <Loader2 size={20} className="animate-spin" />
           <span className="tl-term text-[14px]">Загрузка трансляции…</span>

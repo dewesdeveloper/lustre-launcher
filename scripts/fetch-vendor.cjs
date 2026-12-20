@@ -13,6 +13,7 @@
  *                          qbittorrent.exe кладётся как lustre-torrent.exe; лицензии COPYING* — из исходников
  *                          на GitHub (тег release-5.1.4)
  *   bergamot-translator  — npm, @browsermt/bergamot-translator@0.4.9, папка worker/
+ *   Locale Remulator 1.6.0 — GitHub InWILL/Locale_Remulator, архив выпуска
  */
 const fs = require('fs');
 const os = require('os');
@@ -29,6 +30,7 @@ const SEVENZIP_URL = 'https://www.7-zip.org/a/7z2604-x64.exe';
 const QBT_URL = 'https://downloads.sourceforge.net/project/qbittorrent/qbittorrent-win32/qbittorrent-5.1.4/qbittorrent_5.1.4_x64_setup.exe';
 const QBT_SRC = 'https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.1.4';
 const BERGAMOT = '@browsermt/bergamot-translator@0.4.9';
+const LOCALE_URL = 'https://github.com/InWILL/Locale_Remulator/releases/download/v1.6.0/Locale_Remulator.1.6.0.zip';
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const okFile = (rel) => {
@@ -100,6 +102,15 @@ async function main() {
       execFileSync(za, ['x', '-y', `-o${tmp}`, path.join(tmp, file)], { stdio: 'ignore' });
       execFileSync(za, ['x', '-y', `-o${dir}`, path.join(tmp, file.replace(/\.tgz$/, '.tar'))], { stdio: 'ignore' });
       for (const n of ['bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) put(path.join(dir, 'package', 'worker', n), `bergamot/${n}`);
+    }
+
+    // Locale Remulator: файлы из архива выпуска без изменений
+    if (need('locale-remulator/')) {
+      const zip = path.join(tmp, 'locale-remulator.zip');
+      const dir = path.join(tmp, 'locale-remulator');
+      await download(LOCALE_URL, zip);
+      execFileSync(require('7zip-bin').path7za, ['x', '-y', `-o${dir}`, zip], { stdio: 'ignore' });
+      for (const n of ['LRProc.exe', 'LRHookx32.dll', 'LRHookx64.dll', 'LRSubMenus.dll', 'LICENSE']) put(path.join(dir, 'Locale_Remulator.1.6.0', n), `locale-remulator/${n}`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

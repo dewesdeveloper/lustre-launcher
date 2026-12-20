@@ -1,4 +1,5 @@
 import api from './index';
+import { LimitedCache } from '../utils/limitedCache';
 
 /** Компактный ответ GET /user/:username/mini для карточки при наведении */
 export interface MiniProfile {
@@ -32,7 +33,7 @@ export interface MiniProfile {
 }
 
 const TTL = 60_000; // повторные наведения не бьют в базу
-const cache = new Map<string, { at: number; data: MiniProfile | null }>();
+const cache = new LimitedCache<string, { at: number; data: MiniProfile | null }>(256);
 
 /**
  * Минипрофиль пользователя по нику. Ответ кэшируется на минуту,

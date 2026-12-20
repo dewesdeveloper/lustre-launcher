@@ -28,6 +28,8 @@ export interface SupportTicket {
   author?: { id: number; username: string; profile?: { display_name?: string; avatar_url?: string } };
   assignee?: { id: number; username: string; profile?: { display_name?: string; avatar_url?: string } } | null;
   messages?: SupportMessage[];
+  /** Лайк от поддержки: когда поставлен (нет поля — лайка нет) */
+  liked_at?: string | null;
 }
 
 export async function createTicket(payload: { subject: string; email?: string; category: string; priority?: string; message: string }): Promise<SupportTicket> {
@@ -105,6 +107,12 @@ export async function editSupportMessage(id: number, content: string): Promise<S
 /** Удалить свой ответ поддержки (admin/manager). */
 export async function deleteSupportMessage(id: number): Promise<void> {
   await api.delete(`/support/manage/messages/${id}`);
+}
+
+/** Поставить или снять лайк автору тикета (admin/manager). */
+export async function likeTicket(id: number, liked: boolean): Promise<SupportTicket> {
+  const res = await api.post(`/support/manage/tickets/${id}/like`, { liked });
+  return res.data;
 }
 
 export async function setTicketStatus(id: number, status: TicketStatus): Promise<SupportTicket> {

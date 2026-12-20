@@ -1,3 +1,4 @@
+import { watchGameActivity } from '../../utils/poll';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loader2, AlertTriangle, RefreshCw } from 'lucide-react';
@@ -6,10 +7,10 @@ import api from '../../api';
 import { useSettings } from '../../context/SettingsContext';
 import { useAdultConsent } from '../../components/AdultGate/AdultGate';
 import type { SortKey } from './types';
-import { compileQuery, scoreGame } from '../../utils/gameSearch';
+import { catalogRelevance, compileQuery, scoreGame, warmSearchIndex } from '../../utils/gameSearch';
 import {
   containerVariantsFor, AGE_ORDER, CONTENT_TAG_MAP, releaseTime, titleCollator,
-  STORE_VIEW_KEY, STORE_FROM_GAME_KEY, readSavedView, markLeavingToGame, SORT_OPTIONS,
+  STORE_VIEW_KEY, STORE_FROM_GAME_KEY, readSavedView, markLeavingToGame, SORT_OPTIONS, DEFAULT_SORT, gameRank,
 } from './constants';
 import CatalogFilters from './components/catalog/CatalogFilters';
 import CatalogToolbar from './components/catalog/CatalogToolbar';
@@ -17,6 +18,7 @@ import CatalogPagination from '../../components/ui/Pagination';
 import GameCard from './components/catalog/GameCard';
 import GameHoverPreview from '../../components/GameHoverPreview';
 import StoreHero from './components/catalog/StoreHero';
+import { expandCompactCatalog, isCompactCatalog } from './catalogCompact';
 import { EMPTY_EXTRA, extraActive, extraChips, matchExtra, sourceKinds, type ExtraFilters, type GameKind, readSavedKind, saveKind } from './components/catalog/extraFilters';
 import CatalogKindTabs from './components/catalog/CatalogKindTabs';
 
@@ -25,6 +27,15 @@ type TagInfo = { name: string; category: string };
 // Каталог на время сеанса: повторное открытие магазина — мгновенно, без перекачивания всего списка
 const CATALOG_TTL_MS = 10 * 60 * 1000;
 let catalogCache: { games: any[]; total: number; langs: string[]; tags: TagInfo[]; at: number } | null = null;
+
+// Само истечение TTL раньше не освобождало кэш, пока магазин не открыли снова.
+// Таймер не замыкает массив игр. Открытая страница продолжает использовать свой state.
+let catalogExpiry: number | undefined;
+function cacheCatalog(next: NonNullable<typeof catalogCache>) {
+  window.clearTimeout(catalogExpiry);
+  catalogCache = next;
+  catalogExpiry = window.setTimeout(() => { catalogCache = null; }, CATALOG_TTL_MS);
+}
 
 export const GameCatalog: React.FC = () => {
   const navigate = useNavigate();
@@ -54,7 +65,7 @@ export const GameCatalog: React.FC = () => {
   // ?sort=date-new — ссылки «Смотреть все» со страницы «О Lustre»; иначе — сохранённая сортировка
   const urlSort = searchParams.get('sort') as SortKey | null;
   const [sortBy, setSortBy] = useState<SortKey>(
-    urlSort && SORT_OPTIONS.some((o) => o.value === urlSort) ? urlSort : (initial?.sortBy ?? 'added-new'),
+    urlSort && SORT_OPTIONS.some((o) => o.value === urlSort) ? urlSort : (initial?.sortBy ?? DEFAULT_SORT),
   );
   const [extra, setExtra] = useState<ExtraFilters>({ ...EMPTY_EXTRA, ...(initial?.extra || {}) });
   // Раздел каталога: все / обычные / NSFW. ?kind= из ссылок («Новинки 18+» на «О Lustre»),
@@ -70,8 +81,8 @@ export const GameCatalog: React.FC = () => {
   const [owned, setOwned] = useState<Set<number>>(new Set());
 
   const [page, setPage] = useState<number>(initial?.page ?? 1);
-  // размеры страниц кратны 3 (три колонки сетки); старое сохранённое 20 → 24
-  const [pageSize, setPageSize] = useState<number>([12, 24, 36, 48].includes(initial?.pageSize) ? initial.pageSize : 24);
+  // размеры страниц кратны 3 и 4 (колонки сетки); по умолчанию 48
+  const [pageSize, setPageSize] = useState<number>([12, 24, 36, 48].includes(initial?.pageSize) ? initial.pageSize : 48);
   const [view, setView] = useState<'grid' | 'list'>(initial?.view === 'list' ? 'list' : 'grid');
   const mainRef = useRef<HTMLDivElement>(null);
 
@@ -118,6 +129,9 @@ export const GameCatalog: React.FC = () => {
     let cancelled = false;
 
     const PAGE = 100;
+    // первая страница — ровно одна страница каталога: магазин показывается сразу,
+    // а полный каталог догружается следом
+    const FIRST_PAGE = 48;
     const CONCURRENCY = 3; // одновременных фоновых чанков
 
     const langs = new Set<string>();
@@ -129,15 +143,30 @@ export const GameCatalog: React.FC = () => {
     // Страница каталога с повторами: на нестабильной сети запрос иногда обрывается,
     // и раньше такая страница (до 100 игр) молча пропадала из каталога.
     // view=catalog — облегчённые карточки (без magnet-ссылок, полного описания и требований).
-    const fetchPage = async (offset: number) => {
+    const fetchPage = async (offset: number, limit = PAGE) => {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await api.get('/games/', { params: { limit: PAGE, offset, sort: 'added-new', view: 'catalog' }, signal });
+          return await api.get('/games/', { params: { limit, offset, sort: 'added-new', view: 'catalog' }, signal });
         } catch (err) {
           if (cancelled || signal.aborted || attempt >= 2) throw err;
           await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
         }
       }
+    };
+
+    const toTagList = (data: any): TagInfo[] => ((data || []) as any[])
+      .map((t) => ({ name: t.name as string, category: (t.category as string) || 'regular' }))
+      .sort((a, b) => titleCollator.compare(a.name, b.name));
+
+    // Снимок всего каталога (GET /games/catalog?v=2); повторное открытие без изменений
+    // браузер подтверждает ответом 304 и берёт из своего HTTP-кэша
+    const fetchSnapshot = async (): Promise<{ list?: any[] }> => {
+      const res = await api.get('/games/catalog', { params: { v: 2 }, signal, timeout: 180_000 });
+      const parsed = res.data;
+      // v=2 — компактный снимок (теги и языки словарями): в 4 раза меньше JSON и памяти.
+      // Старый сервер без v=2 вернёт прежний массив — его тоже понимаем.
+      if (isCompactCatalog(parsed)) return { list: expandCompactCatalog(parsed) };
+      return { list: Array.isArray(parsed) ? parsed : [] };
     };
 
     const load = async () => {
@@ -155,15 +184,13 @@ export const GameCatalog: React.FC = () => {
       setIncomplete(false);
       try {
         const [firstRes, tagsRes] = await Promise.all([
-          fetchPage(0),
+          fetchPage(0, FIRST_PAGE),
           api.get('/tags/', { signal }).catch(() => ({ data: [] })),
         ]);
         if (cancelled) return;
         const firstChunk: any[] = Array.isArray(firstRes.data) ? firstRes.data : [];
         const total = Number(firstRes.headers?.['x-total-count']) || firstChunk.length;
-        const tagList: TagInfo[] = ((tagsRes.data || []) as any[])
-          .map((t) => ({ name: t.name as string, category: (t.category as string) || 'regular' }))
-          .sort((a, b) => titleCollator.compare(a.name, b.name));
+        const tagList: TagInfo[] = toTagList(tagsRes.data);
         setTotalCount(total);
         setGames(firstChunk);
         collectLangs(firstChunk);
@@ -179,8 +206,10 @@ export const GameCatalog: React.FC = () => {
         if (total > firstChunk.length) {
           setLoadingMore(true);
           try {
-            const res = await api.get('/games/catalog', { signal, timeout: 180_000 });
-            if (Array.isArray(res.data) && res.data.length > 0) snapshot = res.data;
+            const snap = await fetchSnapshot();
+            if (snap.list && snap.list.length > 0) {
+              snapshot = snap.list;
+            }
           } catch {
             if (cancelled || signal.aborted) return;
             // старый сервер без снимка или сбой — догружаем по-старому, страницами
@@ -196,7 +225,7 @@ export const GameCatalog: React.FC = () => {
         // Остальные страницы — в фоне, а в список кладём один раз, когда пришли все:
         // раньше каждая порция перестраивала уже открытую страницу, и игры менялись на глазах
         const offsets: number[] = [];
-        if (!snapshot) for (let o = PAGE; o < total; o += PAGE) offsets.push(o);
+        if (!snapshot) for (let o = firstChunk.length; o < total; o += PAGE) offsets.push(o);
         if (offsets.length > 0) {
           setLoadingMore(true);
           let failed = false;
@@ -226,7 +255,7 @@ export const GameCatalog: React.FC = () => {
         const langList = sortedLangs();
         setGames(all);
         setAllLanguages(langList);
-        catalogCache = { games: all, total: snapshot ? all.length : total, langs: langList, tags: tagList, at: Date.now() };
+        cacheCatalog({ games: all, total: snapshot ? all.length : total, langs: langList, tags: tagList, at: Date.now() });
       } catch (err) {
         if (cancelled) return;
         console.error('Failed to load catalog:', err);
@@ -268,6 +297,31 @@ export const GameCatalog: React.FC = () => {
     return () => { alive = false; };
   }, [extra.hideOwned]);
 
+  // поисковый индекс — заранее и по частям, когда весь каталог загружен: иначе первая буква
+  // в поиске разбирала все игры сразу и интерфейс замирал на несколько секунд
+  useEffect(() => {
+    if (loadingMore || games.length <= 100) return;
+    let cancel = () => {};
+    let playing = false;
+    const sync = () => {
+      cancel();
+      cancel = () => {};
+      if (playing || document.hidden) return;
+      const timer = window.setTimeout(() => { cancel = warmSearchIndex(games); }, 1500);
+      cancel = () => window.clearTimeout(timer);
+    };
+    const unsubscribe = watchGameActivity(active => {
+      playing = active;
+      sync();
+    });
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      unsubscribe();
+      cancel();
+    };
+  }, [games, loadingMore]);
+
   // разработчики и издатели каталога — для фильтра «Разработчик»; источники — какие вообще есть
   const developers = useMemo(() => {
     const set = new Set<string>();
@@ -297,7 +351,9 @@ export const GameCatalog: React.FC = () => {
 
   const hasFilters = !!(searchQuery || selectedRating || selectedTags.length > 0 || selectedLang || extraActive(extra));
 
-  const matchedGames = useMemo(() => {
+  // Игры, которые магазин вообще показывает: настройки 18+, возраста и скрытых категорий.
+  // Общие для каталога и подсказок поиска.
+  const storeVisible = useMemo(() => {
     const contentFilters = getStoreFilters();
     const maxAge = AGE_ORDER[getAgeRating()] ?? 18;
     const hideAdult = getHideAdult();
@@ -306,11 +362,20 @@ export const GameCatalog: React.FC = () => {
     for (const [category, enabled] of Object.entries(contentFilters)) {
       if (enabled && CONTENT_TAG_MAP[category]) blockedTags.push(...CONTENT_TAG_MAP[category]);
     }
-    // умный поиск (опечатки, раскладка, транслит, порядок слов) — utils/gameSearch.ts
-    const compiled = searchQuery.trim() ? compileQuery(searchQuery.trim()) : null;
-    const scores = new Map<unknown, number>();
-
-    const result = games.filter((game) => {
+    // Скрытые теги определяем один раз по именам тегов (их ~800), а не для каждого тега каждой
+    // игры: раньше 17 тысяч игр × их теги × запрещённые слова — около секунды на каждый пересчёт
+    const blockedNames = new Map<string, boolean>();
+    const isBlocked = (name: unknown) => {
+      const key = String(name);
+      let hit = blockedNames.get(key);
+      if (hit === undefined) {
+        const lower = key.toLowerCase();
+        hit = blockedTags.some((b) => lower.includes(b));
+        blockedNames.set(key, hit);
+      }
+      return hit;
+    };
+    return games.filter((game) => {
       // 0. Игры для взрослых (настройка магазина)
       if (hideAdult && game.is_adult) return false;
 
@@ -320,18 +385,22 @@ export const GameCatalog: React.FC = () => {
       // 2. Фильтр контента из настроек — только по тегам. Название и описание не проверяем:
       //    слово «NSFW» в названии прятало отдельные игры 18+ (остальные, без него, были видны),
       //    а для 18+ уже есть своя пометка is_adult и подтверждение возраста.
-      if (blockedTags.length > 0) {
-        const gameTagNames: string[] = game.tags?.map((t: any) => String(t.name).toLowerCase()) || [];
-        for (const blocked of blockedTags) {
-          if (gameTagNames.some((t) => t.includes(blocked))) return false;
-        }
-      }
+      if (blockedTags.length > 0 && game.tags?.some((t: any) => isBlocked(t.name))) return false;
+      return true;
+    });
+  }, [games, getStoreFilters, getAgeRating, getHideAdult]);
 
+  const matchedGames = useMemo(() => {
+    // умный поиск (опечатки, раскладка, транслит, порядок слов) — utils/gameSearch.ts
+    const compiled = searchQuery.trim() ? compileQuery(searchQuery.trim()) : null;
+    const scores = new Map<unknown, number>();
+
+    const result = storeVisible.filter((game) => {
       // 3. Пользовательские фильтры
       if (compiled) {
         const score = scoreGame(game, compiled);
         if (score <= 0) return false;
-        scores.set(game, score);
+        scores.set(game, catalogRelevance(score, gameRank(game, 0)));
       }
       if (selectedRating && game.age_rating !== selectedRating) return false;
       if (selectedTags.length > 0) {
@@ -364,17 +433,32 @@ export const GameCatalog: React.FC = () => {
         case 'date-old': return byDate(a, b, 1);
         case 'added-new': return (b.ID || 0) - (a.ID || 0);
         case 'added-old': return (a.ID || 0) - (b.ID || 0);
-        // без запроса «по релевантности» = сначала новые
-        case 'relevance': return ((scores.get(b) || 0) - (scores.get(a) || 0)) || (b.ID || 0) - (a.ID || 0);
+        // места с сервера; при равенстве — лучшие, затем новые
+        case 'best': return gameRank(b, 0) - gameRank(a, 0) || (b.ID || 0) - (a.ID || 0);
+        case 'trending': return gameRank(b, 1) - gameRank(a, 1) || gameRank(b, 0) - gameRank(a, 0) || (b.ID || 0) - (a.ID || 0);
+        case 'gems': return gameRank(b, 2) - gameRank(a, 2) || gameRank(b, 0) - gameRank(a, 0) || (b.ID || 0) - (a.ID || 0);
+        // при одинаковой релевантности — лучшие; без запроса — как «Лучшие»
+        case 'relevance': return ((scores.get(b) || 0) - (scores.get(a) || 0)) || gameRank(b, 0) - gameRank(a, 0) || (b.ID || 0) - (a.ID || 0);
         default: return 0;
       }
     });
     return result;
-  }, [games, searchQuery, selectedRating, selectedTags, selectedLang, sortBy, extra, owned, getStoreFilters, getAgeRating, getHideAdult]);
+  }, [storeVisible, searchQuery, selectedRating, selectedTags, selectedLang, sortBy, extra, owned]);
 
   // Игры 18+ скрыты, пока возраст не подтверждён: окно на входе в каталог закрывало
   // магазин новым посетителям и поисковикам. Подтверждение — по кнопке в плашке.
   const { confirmed: adultConfirmed, request: requestAdult } = useAdultConsent();
+  // подсказки поиска: что магазин показывает, без 18+ до подтверждения возраста
+  const suggestGames = useMemo(
+    () => (adultConfirmed ? storeVisible : storeVisible.filter((g: any) => !g.is_adult)),
+    [storeVisible, adultConfirmed],
+  );
+  // Место игры в «Лучших» среди всего, что показывает магазин (не зависит от фильтров и сортировки)
+  const bestPlace = useMemo(() => {
+    const ranked = suggestGames.filter((g: any) => gameRank(g, 0) > 0);
+    ranked.sort((a: any, b: any) => gameRank(b, 0) - gameRank(a, 0) || (b.ID || 0) - (a.ID || 0));
+    return new Map<number, number>(ranked.map((g: any, i) => [g.ID, i + 1]));
+  }, [suggestGames]);
   const filteredGamesAll = useMemo(
     () => (adultConfirmed ? matchedGames : matchedGames.filter((g: any) => !g.is_adult)),
     [matchedGames, adultConfirmed],
@@ -522,10 +606,12 @@ export const GameCatalog: React.FC = () => {
 
         <CatalogToolbar
           searchQuery={searchQuery}
+          suggestGames={suggestGames}
+          onOpenGame={openGame}
           onChangeSearch={(value) => {
             // начали искать — сортируем по релевантности; очистили поиск — возвращаем «новые»
-            if (!searchQuery.trim() && value.trim() && sortBy === 'added-new') setSortBy('relevance');
-            if (!value.trim() && sortBy === 'relevance') setSortBy('added-new');
+            if (!searchQuery.trim() && value.trim() && sortBy === DEFAULT_SORT) setSortBy('relevance');
+            if (!value.trim() && sortBy === 'relevance') setSortBy(DEFAULT_SORT);
             setSearchQuery(value);
           }}
           sortBy={sortBy}
@@ -557,6 +643,7 @@ export const GameCatalog: React.FC = () => {
                 <GameCard
                   game={game}
                   view={view}
+                  place={bestPlace.get(game.ID)}
                   onClick={() => {
                     markLeavingToGame(); // при возврате из игры каталог восстановит страницу/фильтры
                     navigate(`/games/${game.ID}`);

@@ -140,6 +140,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   Включает libuiohook (https://github.com/kwhat/libuiohook) — условия лицензии см. в репозитории проекта.
 
 ------------------------------------------------------------
+Японская локаль для игр / Japanese locale for games
+------------------------------------------------------------
+
+* Locale Remulator 1.6.0 (vendor/locale-remulator, входит в установщик)
+  https://github.com/InWILL/Locale_Remulator
+  License: GNU LGPL-3.0 (текст рядом: vendor/locale-remulator/LICENSE)
+  Файлы распространяются без изменений; исходный код доступен по ссылке выше.
+
+------------------------------------------------------------
 Машинный перевод игр / Game auto-translation
 ------------------------------------------------------------
 

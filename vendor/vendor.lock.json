@@ -42,5 +42,25 @@
   "qbittorrent/translations/qtbase_ru.qm": {
     "size": 203767,
     "sha256": "3da6605668f9178d11a838c4515478084dcfb4f9cf22f99d7a92b492db9c224b"
+  },
+  "locale-remulator/LICENSE": {
+    "size": 7798,
+    "sha256": "425347eb68a83b13fe14e5a93c518c7a939cdfd3062c33b8e6bfc4236d1ea928"
+  },
+  "locale-remulator/LRHookx32.dll": {
+    "size": 57344,
+    "sha256": "212e05f6edec730c817ea8fbf3ff1f57016d4a9ade6419e14e63447647dcb739"
+  },
+  "locale-remulator/LRHookx64.dll": {
+    "size": 77312,
+    "sha256": "4eac926f20bd80a0996fb94d0d3cd38dd3fced5b1cd4caebb0dbcbdae096a225"
+  },
+  "locale-remulator/LRProc.exe": {
+    "size": 91648,
+    "sha256": "35d36ee18b75994ea922e8c0592a2e292c001e469a3bd8c78ab3959dcdf8e4e2"
+  },
+  "locale-remulator/LRSubMenus.dll": {
+    "size": 16384,
+    "sha256": "68ca3b16ade3cb5a69b6b7167d2501254c64a65d2d6e7c65fb4abf8c85a645b4"
   }
 }

@@ -1,40 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, CornerDownLeft } from 'lucide-react';
-import api from '../../../api';
+import { loadIndex, peekIndex, type IndexGame } from '../../../api/gameIndex';
 import { useSettings } from '../../../context/SettingsContext';
 import { useAdultConsent } from '../../../components/AdultGate/AdultGate';
 import { compileQuery, scoreGame } from '../../../utils/gameSearch';
 import { markLeavingToGame } from '../constants';
 
-type IndexGame = {
-  id: number;
-  title: string;
-  developer: string;
-  publisher: string;
-  header_image: string;
-  age_rating: string;
-  is_adult: boolean;
-  tags: string[];
-  /** теги в виде, который ждёт поиск (как у полной карточки игры) */
-  tagObjs?: { name: string }[];
-};
-
 const MAX_SUGGESTIONS = 6;
-
-/** Индекс каталога для подсказок: грузится при первом фокусе, живёт весь сеанс */
-let indexCache: IndexGame[] | null = null;
-let indexPromise: Promise<IndexGame[]> | null = null;
-function loadIndex(): Promise<IndexGame[]> {
-  if (indexCache) return Promise.resolve(indexCache);
-  indexPromise ??= api.get<IndexGame[]>('/games/search-index')
-    .then(({ data }) => {
-      indexCache = (data || []).map((g) => ({ ...g, tagObjs: (g.tags || []).map((name) => ({ name })) }));
-      return indexCache;
-    })
-    .catch(() => { indexPromise = null; return []; });
-  return indexPromise;
-}
 
 /**
  * Поиск в шапке магазина: подсказки с обложками уже при вводе (опечатки, раскладка,
@@ -45,7 +18,7 @@ export default function GameSearchBox() {
   const { getHideAdult } = useSettings();
   const { confirmed: adultConfirmed } = useAdultConsent();
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState<IndexGame[] | null>(indexCache);
+  const [index, setIndex] = useState<IndexGame[] | null>(peekIndex);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const boxRef = useRef<HTMLFormElement>(null);
@@ -65,7 +38,7 @@ export default function GameSearchBox() {
     const scored: { g: IndexGame; s: number }[] = [];
     for (const g of index) {
       if (hideAdult && g.is_adult) continue;
-      const s = scoreGame({ title: g.title, developer: g.developer, publisher: g.publisher, tags: g.tagObjs }, compiled);
+      const s = scoreGame(g, compiled);
       if (s > 0) scored.push({ g, s });
     }
     return scored.sort((a, b) => b.s - a.s).slice(0, MAX_SUGGESTIONS).map((x) => x.g);

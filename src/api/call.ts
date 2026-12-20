@@ -4,6 +4,7 @@ import { getVoicePrefs, subscribeVoicePrefs, playMicSound, pushVoiceLog, applyOu
 import { createMicPipeline, captureKeyOf, type MicPipeline } from './micPipeline';
 import * as lk from './livekitRoom';
 import { getPreset } from './mediaQuality';
+import { warmVideoCodecs, preferVideoCodecs } from './videoCodec';
 import { getIceServers } from './ice';
 import { VoiceGate, readAudioLevels, resetSpeakingCache, AUDIO_LEVEL_GATE } from './speaking';
 
@@ -130,7 +131,6 @@ let lkRemoteScreen: MediaStream | null = null;
 // --- Голосовые настройки (P2P): микрофон — micPipeline.ts (шумодав, порог, рация), здесь вывод ---
 let p2pMic: MicPipeline | null = null;
 let outStream: MediaStream | null = null;
-let voiceLoop: ReturnType<typeof setInterval> | null = null;
 let offPrefs: (() => void) | null = null;
 
 /** Применяет «громкость вывода» (0..2) к элементу собеседника. */
@@ -138,15 +138,6 @@ function applyRemoteOutputVolume() {
   if (!remoteAudio) return;
   const track = (remoteAudio.srcObject as MediaStream | null)?.getAudioTracks()[0] ?? null;
   applyOutputVolumeToElement(remoteAudio, track, getVoicePrefs().output_volume);
-}
-
-function startVoiceController() {
-  stopVoiceController();
-  voiceLoop = setInterval(applyRemoteOutputVolume, 500);
-}
-
-function stopVoiceController() {
-  if (voiceLoop) { clearInterval(voiceLoop); voiceLoop = null; }
 }
 
 // --- Голосовая активность: подсветка «говорит сейчас» (см. api/speaking.ts) ---
@@ -220,7 +211,6 @@ function cleanupWebRTC() {
   renegotiating = false;
   makingOffer = false;
   renegotiateQueued = false;
-  stopVoiceController();
   offPrefs?.(); offPrefs = null;
   localVideoTrack?.stop();
   localVideoTrack = null;
@@ -325,6 +315,7 @@ async function renegotiate() {
   renegotiating = true;
   makingOffer = true;
   try {
+    preferVideoCodecs(pc, getPreset(), screenTrack);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     sendWS({ type: 'call.offer', call_id: state.callId, sdp: { type: offer.type, sdp: offer.sdp } });
@@ -587,6 +578,7 @@ function watchRemoteVideoTrack(track: MediaStreamTrack, kind: 'cam' | 'screen') 
 }
 
 async function createPeerConnection(callId: string) {
+  void warmVideoCodecs(getPreset());
   pc = new RTCPeerConnection({ iceServers: await getIceServers() });
 
   p2pMic = await p2pMicPipeline();
@@ -687,7 +679,6 @@ async function createPeerConnection(callId: string) {
     }
   };
 
-  startVoiceController();
   startSpeakingWatch();
   offPrefs = subscribeVoicePrefs((p) => {
     if (remoteAudio) {
@@ -938,6 +929,7 @@ export function initCallManager() {
           }
           await pc!.setRemoteDescription(new RTCSessionDescription(data.sdp));
           await flushPendingIce();
+          preferVideoCodecs(pc!, getPreset(), screenTrack);
           const answer = await pc!.createAnswer();
           await pc!.setLocalDescription(answer);
           sendWS({ type: 'call.answer', call_id: data.call_id, sdp: { type: answer.type, sdp: answer.sdp } });

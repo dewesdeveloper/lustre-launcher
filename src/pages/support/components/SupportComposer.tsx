@@ -2,7 +2,7 @@
 // вставкой из буфера (Ctrl+V — скриншот или скопированный файл) или перетаскиванием.
 // Файлы грузятся сразу, в сообщение уходят метками (см. backend support_upload.go).
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconFile, IconLoader2, IconPaperclip, IconSend, IconX } from '@tabler/icons-react';
 import {
   uploadSupportAttachment, SUPPORT_BLOCKED_EXT, SUPPORT_FILE_MAX, SUPPORT_IMAGE_EXT,
@@ -35,7 +35,7 @@ function pastedName(f: File): string {
   return `screenshot-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
 }
 
-export function SupportComposer({ ticketId, draft, onDraftChange, onSend, busy, placeholder, footer }: {
+export function SupportComposer({ ticketId, draft, onDraftChange, onSend, busy, placeholder, footer, aside }: {
   ticketId: number;
   draft: string;
   onDraftChange: (v: string) => void;
@@ -44,19 +44,32 @@ export function SupportComposer({ ticketId, draft, onDraftChange, onSend, busy, 
   busy: boolean;
   placeholder: string;
   footer?: ReactNode;
+  /** Кнопки справа от поля ввода (например, лайк от поддержки) */
+  aside?: ReactNode;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [notice, setNotice] = useState('');
   const [dragOver, setDragOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const localUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = localUrls.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
+  const releasePreview = (item: Item) => {
+    if (item.local && localUrls.current.delete(item.local)) URL.revokeObjectURL(item.local);
+  };
 
   const patch = (id: number, p: Partial<Item>) => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
 
-  const remove = (id: number) => setItems((list) => {
-    const it = list.find((x) => x.id === id);
-    if (it?.local) URL.revokeObjectURL(it.local);
-    return list.filter((x) => x.id !== id);
-  });
+  const remove = (id: number) => {
+    const item = items.find((x) => x.id === id);
+    if (item) releasePreview(item);
+    setItems((list) => list.filter((x) => x.id !== id));
+  };
 
   const addFiles = (files: File[]) => {
     if (!files.length) return;
@@ -75,6 +88,7 @@ export function SupportComposer({ ticketId, draft, onDraftChange, onSend, busy, 
       else if (raw.size === 0) error = 'Пустой файл';
       const id = ++seq;
       const item: Item = { id, name, size: raw.size, image, progress: 0, error: error || undefined, local: image && !error ? URL.createObjectURL(raw) : undefined };
+      if (item.local) localUrls.current.add(item.local);
       setItems((list) => [...list, item]);
       if (error) continue;
       const file = raw.name === name ? raw : new File([raw], name, { type: raw.type });
@@ -92,7 +106,7 @@ export function SupportComposer({ ticketId, draft, onDraftChange, onSend, busy, 
     if (!canSend) return;
     const ok = await onSend(ready.map((x) => x.token!));
     if (ok !== false) {
-      items.forEach((x) => x.local && URL.revokeObjectURL(x.local));
+      items.forEach(releasePreview);
       setItems([]);
       setNotice('');
     }
@@ -171,6 +185,7 @@ export function SupportComposer({ ticketId, draft, onDraftChange, onSend, busy, 
           placeholder={placeholder}
           className="flex-1 tl-field resize-none"
         />
+        {aside}
         <button onClick={() => void send()} disabled={!canSend} className="tl-btn solid" title={uploading ? 'Дождитесь загрузки вложений' : 'Отправить'}>
           {busy || uploading ? <IconLoader2 size={18} className="animate-spin" /> : <IconSend size={18} />}
         </button>

@@ -1,3 +1,4 @@
+import ProfileBanner from '../../components/ProfileBanner';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -49,7 +50,7 @@ const GROUPS: { key: string; scope: Exclude<Scope, 'all'>; title: string; hint: 
   { key: 'background', scope: 'launcher', title: 'Фоны лаунчера', hint: 'Фоновая картинка или видео вместо сетки', icon: <IconPhotoVideo size={18} className="text-accent" />, match: (i) => i.type === 'background' },
   { key: 'theme', scope: 'profile', title: 'Темы профиля', hint: 'Цвета и оформление страницы', icon: <IconPalette size={18} className="text-accent" />, match: isProfileTheme },
   { key: 'frame', scope: 'profile', title: 'Рамки аватара', hint: 'Обрамление вашего аватара', icon: <IconUser size={18} className="text-cyan" />, match: (i) => i.type === 'frame' },
-  { key: 'banner', scope: 'profile', title: 'Баннеры', hint: 'Фон шапки профиля', icon: <IconPhoto size={18} className="text-emerald-400" />, match: (i) => i.type === 'banner' },
+  { key: 'banner', scope: 'profile', title: 'Баннеры', hint: 'Шапка или фон страницы', icon: <IconPhoto size={18} className="text-emerald-400" />, match: (i) => i.type === 'banner' },
   { key: 'avatar', scope: 'profile', title: 'Аватары', hint: 'Ваше изображение профиля', icon: <IconUser size={18} className="text-amber-400" />, match: (i) => i.type === 'avatar' },
 ];
 
@@ -84,7 +85,7 @@ function ItemPreview({ item, avatar }: { item: ShopItem; avatar?: string }) {
     case 'banner':
       return (
         <div className="absolute inset-0">
-          <img src={pictureOf(item)} alt="" className="w-full h-full object-cover" />
+          <ProfileBanner src={item.payload || pictureOf(item)} />
           <div className="absolute inset-0 bg-gradient-to-t from-[#09070c] via-transparent to-transparent" />
         </div>
       );
@@ -264,7 +265,7 @@ export default function AppearancePage() {
               </div>
               {banner && (
                 <div className="hidden lg:block relative w-64 shrink-0 aspect-video overflow-hidden border border-[var(--line)]">
-                  <img src={pictureOf(banner)} alt="" className="w-full h-full object-cover" />
+                  <ProfileBanner src={banner.payload || pictureOf(banner)} />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#09070c] to-transparent" />
                   <span className="absolute bottom-2 left-3 tl-head text-[10px] uppercase tracking-[0.25em] text-white/70">Баннер</span>
                 </div>

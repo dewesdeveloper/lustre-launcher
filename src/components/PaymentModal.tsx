@@ -1,12 +1,13 @@
+import { PaymentRetry } from './PaymentRetry';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, X } from 'lucide-react';
-import { formatOrderAmount, getPayment, openPaymentUrl, orderTitle, type PaymentOrderView } from '../api/payments';
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
+import { formatOrderAmount, getPayment, orderTitle, type PaymentOrderView } from '../api/payments';
 
 interface PaymentModalProps {
   order: PaymentOrderView;
   onPaid: (order: PaymentOrderView) => void | Promise<void>;
-  onFailed: (order: PaymentOrderView) => void | Promise<void>;
+  onReplace: (order: PaymentOrderView) => void;
   onClose: () => void;
 }
 
@@ -22,19 +23,21 @@ const STATUS_TEXT: Record<string, string> = {
  * Окно ожидания оплаты: открывает платёжную форму в браузере и поллит
  * GET /payments/order/:id каждые 3 секунды, пока заказ pending.
  */
-export function PaymentModal({ order, onPaid, onFailed, onClose }: PaymentModalProps) {
+export function PaymentModal({ order, onPaid, onReplace, onClose }: PaymentModalProps) {
   const [status, setStatus] = useState<string>(order.status);
   const [checkError, setCheckError] = useState(false);
   const [manualCheck, setManualCheck] = useState(false);
   const statusRef = useRef(status);
   statusRef.current = status;
-  const cbRef = useRef({ onPaid, onFailed });
-  cbRef.current = { onPaid, onFailed };
+  const cbRef = useRef({ onPaid, onClose });
+  cbRef.current = { onPaid, onClose };
 
+  const active = useRef(false);
   const check = useCallback(async (manual = false) => {
     if (manual) setManualCheck(true);
     try {
       const fresh = await getPayment(order.order_id);
+      if (!active.current || statusRef.current !== 'pending') return;
       statusRef.current = fresh.status;
       setStatus(fresh.status);
       setCheckError(false);
@@ -42,9 +45,7 @@ export function PaymentModal({ order, onPaid, onFailed, onClose }: PaymentModalP
         void cbRef.current.onPaid(fresh);
         return;
       }
-      if (fresh.status === 'canceled' || fresh.status === 'failed' || fresh.status === 'refunded') {
-        void cbRef.current.onFailed(fresh);
-      }
+      if (fresh.status === 'refunded') cbRef.current.onClose();
     } catch {
       setCheckError(true);
     } finally {
@@ -53,11 +54,12 @@ export function PaymentModal({ order, onPaid, onFailed, onClose }: PaymentModalP
   }, [order.order_id]);
 
   useEffect(() => {
+    active.current = true;
     void check();
     const t = setInterval(() => {
       if (statusRef.current === 'pending') void check();
     }, 3000);
-    return () => clearInterval(t);
+    return () => { active.current = false; clearInterval(t); };
   }, [check]);
 
   useEffect(() => {
@@ -118,17 +120,13 @@ export function PaymentModal({ order, onPaid, onFailed, onClose }: PaymentModalP
         )}
 
         <p className="tl-term text-[13px] tl-muted mt-4 leading-relaxed">
-          Страница оплаты открылась в браузере: выберите СБП или криптовалюту. После оплаты статус обновится автоматически — это окно можно держать открытым.
+          На странице оплаты выберите СБП или криптовалюту. После оплаты статус обновится автоматически — это окно можно держать открытым.
         </p>
 
         <div className="flex gap-2 mt-5 flex-wrap">
-          <button
-            onClick={() => openPaymentUrl(order.payment_url)}
-            disabled={!order.payment_url}
-            className="tl-btn disabled:opacity-50"
-          >
-            <ExternalLink size={13} /> Открыть оплату
-          </button>
+          {(pending || status === 'failed' || status === 'canceled') && (
+            <PaymentRetry order={order} onReplace={onReplace} />
+          )}
           <button
             onClick={() => void check(true)}
             disabled={!pending || manualCheck}

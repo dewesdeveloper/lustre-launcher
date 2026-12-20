@@ -19,6 +19,7 @@ const { getBundled7z, loadAppPaths, saveAppPaths } = require('./installer.cjs')
 const cfg = {
   getMainWindow: () => null, // главное окно: открыть после проверки при запуске
   appIcon: undefined,         // иконка окна обновления и уведомления «последняя версия»
+  isPlaying: () => false,
   isBusy: () => false,        // качаются или ставятся игры — установку обновления откладываем
   isQuitting: () => false,    // флаг выхода из main.js: окна не прячутся в трей
   setQuitting: () => {},
@@ -100,6 +101,15 @@ function releaseUpdateGate() {
     mainWindow.show()
     mainWindow.focus()
   }
+}
+
+// Только плановые проверки. Запуск приложения и ручные проверки не задерживаем.
+let scheduledCheckPending = false
+
+function resumeScheduledCheck() {
+  if (!scheduledCheckPending || cfg.isPlaying()) return
+  scheduledCheckPending = false
+  startUpdateCheck()
 }
 
 function startUpdateCheck({ manual = false } = {}) {
@@ -362,7 +372,10 @@ function initAutoUpdates() {
   }
   updateGateTimer = setTimeout(releaseUpdateGate, UPDATE_CHECK_TIMEOUT_MS)
   startUpdateCheck()
-  setInterval(() => startUpdateCheck(), 4 * 60 * 60_000)
+  setInterval(() => {
+    scheduledCheckPending = true
+    resumeScheduledCheck()
+  }, 4 * 60 * 60_000)
 }
 
 /** Идёт проверка при запуске: главное окно не показываем, вместо него окно обновления */
@@ -389,6 +402,7 @@ module.exports = {
   registerIpc,
   buildFlavor,
   initAutoUpdates,
+  resumeScheduledCheck,
   maybeInstallUpdate,
   openUpdateWindow,
   isGateActive,

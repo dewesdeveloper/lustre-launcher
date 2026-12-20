@@ -1,71 +1,91 @@
 import { BrowserRouter, HashRouter, Routes, Route, useLocation, useNavigate, useOutlet } from "react-router-dom";
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense, type ComponentType } from 'react';
 import Home from "./pages/Home/home";
-import { StorePage } from "./pages/market/StorePage";
-import { RecommendationsPage } from "./pages/market/RecommendationsPage";
-import { TrendsPage } from "./pages/market/TrendsPage";
 import Login from './pages/authorization/Login';
-import Register from './pages/authorization/Register';
-import ResetPassword from './pages/authorization/ResetPassword';
 import LibraryPage from './pages/library/Library';
-import LibraryGamePage from './pages/library/LibraryGamePage';
-import CommunityPage from "./pages/community/CommunityPage";
-import CreateCommunityPage from "./pages/community/CreateCommunityPage";
-import CommunityInvitePage from "./pages/community/CommunityInvitePage";
-import CommunityDetailPage from "./pages/community/CommunityDetailPage";
-import CommunityPostPage from "./pages/community/CommunityPostPage";
-import WorkshopItemPage from "./pages/community/WorkshopItemPage";
-import GuidePage from "./pages/community/GuidePage";
-import GuideEditorPage from "./pages/community/GuideEditorPage";
-import DiscussionsPage from "./pages/community/DiscussionsPage";
-import TopUsersPage from "./pages/community/TopUsersPage";
 import MainLayout from './MainLayout';
-import ProfilePage from './pages/profile/Profile';
-import BadgesPage from './pages/profile/BadgesPage';
-import ActivityPage from './pages/activity/ActivityPage';
-import AboutPage from './pages/about/AboutPage';
 import { PublicContentShell } from './components/PublicContentShell';
-import PrivacyPage from './pages/help/PrivacyPage';
-import LegalInfoPage from './pages/help/LegalInfoPage';
-import SubscriberAgreementPage from './pages/help/SubscriberAgreementPage';
-import TermsPage from './pages/help/TermsPage';
 import { SiteFooter } from './components/OfficialLinks';
-import EditProfilePage from './pages/profile/EditProfile';
-import AddFriend from './pages/friends/AddFriend';
-import FriendsLayout from './pages/friends/FriendsLayout';
-import FriendsList from './pages/friends/FriendsList';
 import NotFoundPage from "./pages/NotFound";
-import DownloadsPage from "./pages/market/DownloadsPage";
-import GameDetailsPage from "./pages/market/GameDetailsPage";
 import { ProtectedRoute } from "./context/ProtectedRoute";
 import { admin } from "./admin";
-import SettingsPage from "./pages/settings/SettingsPage";
-import FriendsStandalone from './pages/friends/FriendsStandalone';
-import OverlayPage from './pages/overlay/OverlayPage';
-import OverlayToastsPage from './pages/overlay/OverlayToastsPage';
-import OverlayHudPage from './pages/overlay/OverlayHudPage';
-import ModerationPage from './pages/moderation/ModerationPage';
 import { applyRouteSeo } from './seo/seo';
-import AccountPickerPage from './pages/authorization/AccountPickerPage';
-import CosmeticsShopPage from './pages/shop/CosmeticsShopPage';
-import CoinHistoryPage from './pages/shop/CoinHistoryPage';
-import AppearancePage from './pages/shop/AppearancePage';
-import SubscriptionsPage from './pages/shop/SubscriptionsPage';
-import RedeemPage from './pages/shop/RedeemPage';
-import NewsPage from './pages/market/NewsPage';
-import InventoryPage from './pages/inventory/InventoryPage';
-import SupportPage from './pages/support/SupportPage';
-import SupportManagePage from './pages/support/SupportManagePage';
-import ChatWindow from './pages/chat/ChatWindow';
-import UpdateWindow from './pages/update/UpdateWindow';
-import PaymentResultPage from './pages/payment/PaymentResultPage';
-import WishlistPage from './pages/market/WishlistPage';
 import { OfflineGate } from './components/OfflineGate';
 import { DialogProvider } from './components/Dialogs'; 
 import { AdultGateProvider } from './components/AdultGate/AdultGate';
 import PageTransition from './components/PageTransition';
 import { useAuth } from './context/AuthContext';
 import { BanScreen } from './components/BanScreen';
+
+// Страницы грузятся при первом заходе: раньше все 50+ страниц (магазин, сообщества, админка,
+// оверлей…) собирались в один файл на 2,7 МБ и разбирались при каждом запуске лаунчера.
+// Сразу — только то, что видно на старте: вход, главная, библиотека.
+// Сайт после выкладки новой версии: у открытой вкладки старые файлы страниц пропадают с сервера —
+// один раз перезагружаем страницу, чтобы она взяла новую сборку, а не показывала пустой экран
+function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() => load().catch((err) => {
+    const KEY = 'lh_chunk_reload';
+    try {
+      const last = Number(sessionStorage.getItem(KEY)) || 0;
+      if (Date.now() - last > 60_000) {
+        sessionStorage.setItem(KEY, String(Date.now()));
+        window.location.reload();
+        return new Promise<never>(() => {});
+      }
+    } catch { /* sessionStorage недоступен — просто покажем ошибку */ }
+    throw err;
+  }));
+}
+const StorePage = lazyPage(() => import('./pages/market/StorePage').then((m) => ({ default: m.StorePage })));
+const RecommendationsPage = lazyPage(() => import('./pages/market/RecommendationsPage').then((m) => ({ default: m.RecommendationsPage })));
+const TrendsPage = lazyPage(() => import('./pages/market/TrendsPage').then((m) => ({ default: m.TrendsPage })));
+const Register = lazyPage(() => import('./pages/authorization/Register'));
+const ResetPassword = lazyPage(() => import('./pages/authorization/ResetPassword'));
+const LibraryGamePage = lazyPage(() => import('./pages/library/LibraryGamePage'));
+const CommunityPage = lazyPage(() => import('./pages/community/CommunityPage'));
+const CreateCommunityPage = lazyPage(() => import('./pages/community/CreateCommunityPage'));
+const CommunityInvitePage = lazyPage(() => import('./pages/community/CommunityInvitePage'));
+const CommunityDetailPage = lazyPage(() => import('./pages/community/CommunityDetailPage'));
+const CommunityPostPage = lazyPage(() => import('./pages/community/CommunityPostPage'));
+const WorkshopItemPage = lazyPage(() => import('./pages/community/WorkshopItemPage'));
+const GuidePage = lazyPage(() => import('./pages/community/GuidePage'));
+const GuideEditorPage = lazyPage(() => import('./pages/community/GuideEditorPage'));
+const DiscussionsPage = lazyPage(() => import('./pages/community/DiscussionsPage'));
+const TopUsersPage = lazyPage(() => import('./pages/community/TopUsersPage'));
+const ProfilePage = lazyPage(() => import('./pages/profile/Profile'));
+const BadgesPage = lazyPage(() => import('./pages/profile/BadgesPage'));
+const ActivityPage = lazyPage(() => import('./pages/activity/ActivityPage'));
+const AboutPage = lazyPage(() => import('./pages/about/AboutPage'));
+const PrivacyPage = lazyPage(() => import('./pages/help/PrivacyPage'));
+const LegalInfoPage = lazyPage(() => import('./pages/help/LegalInfoPage'));
+const SubscriberAgreementPage = lazyPage(() => import('./pages/help/SubscriberAgreementPage'));
+const TermsPage = lazyPage(() => import('./pages/help/TermsPage'));
+const EditProfilePage = lazyPage(() => import('./pages/profile/EditProfile'));
+const AddFriend = lazyPage(() => import('./pages/friends/AddFriend'));
+const FriendsLayout = lazyPage(() => import('./pages/friends/FriendsLayout'));
+const FriendsList = lazyPage(() => import('./pages/friends/FriendsList'));
+const DownloadsPage = lazyPage(() => import('./pages/market/DownloadsPage'));
+const GameDetailsPage = lazyPage(() => import('./pages/market/GameDetailsPage'));
+const SettingsPage = lazyPage(() => import('./pages/settings/SettingsPage'));
+const FriendsStandalone = lazyPage(() => import('./pages/friends/FriendsStandalone'));
+const OverlayPage = lazyPage(() => import('./pages/overlay/OverlayPage'));
+const OverlayToastsPage = lazyPage(() => import('./pages/overlay/OverlayToastsPage'));
+const OverlayHudPage = lazyPage(() => import('./pages/overlay/OverlayHudPage'));
+const ModerationPage = lazyPage(() => import('./pages/moderation/ModerationPage'));
+const AccountPickerPage = lazyPage(() => import('./pages/authorization/AccountPickerPage'));
+const CosmeticsShopPage = lazyPage(() => import('./pages/shop/CosmeticsShopPage'));
+const CoinHistoryPage = lazyPage(() => import('./pages/shop/CoinHistoryPage'));
+const AppearancePage = lazyPage(() => import('./pages/shop/AppearancePage'));
+const SubscriptionsPage = lazyPage(() => import('./pages/shop/SubscriptionsPage'));
+const RedeemPage = lazyPage(() => import('./pages/shop/RedeemPage'));
+const NewsPage = lazyPage(() => import('./pages/market/NewsPage'));
+const InventoryPage = lazyPage(() => import('./pages/inventory/InventoryPage'));
+const SupportPage = lazyPage(() => import('./pages/support/SupportPage'));
+const SupportManagePage = lazyPage(() => import('./pages/support/SupportManagePage'));
+const ChatWindow = lazyPage(() => import('./pages/chat/ChatWindow'));
+const UpdateWindow = lazyPage(() => import('./pages/update/UpdateWindow'));
+const PaymentResultPage = lazyPage(() => import('./pages/payment/PaymentResultPage'));
+const WishlistPage = lazyPage(() => import('./pages/market/WishlistPage'));
 
 export const isElectron = typeof window !== 'undefined' && !!(window as any).electron;
 export const isWeb = !isElectron;
@@ -115,6 +135,7 @@ export default function App() {
       <TrayNavigation />
       <RouteSeo />
       <BanScreen />
+      <Suspense fallback={null}>
       <Routes>
         {/* окно «Друзья» лаунчера — без общей шапки и боковых панелей */}
         <Route path="/friends-window" element={<FriendsStandalone />} />
@@ -172,10 +193,11 @@ export default function App() {
           <Route path="/community/:id/post/:postId" element={<OfflineGate><CommunityPostPage /></OfflineGate>} />
           <Route path="/community/workshop/:itemId" element={<OfflineGate><WorkshopItemPage /></OfflineGate>} />
           <Route path="/community/guide/:guideId" element={<OfflineGate><GuidePage /></OfflineGate>} />
-        </Route>
 
-        <Route element={<ProtectedRoute />}>
-          <Route element={<MainLayout />}>
+          {/* Страницы только для вошедших — внутри той же оболочки, что магазин и сообщества:
+              раньше у них был свой MainLayout, и переход «Магазин → Библиотека» разбирал и
+              собирал заново весь лаунчер (шапку, фон, чат, опросы сервера) — это и подвисало */}
+          <Route element={<ProtectedRoute />}>
             <Route index element={<Home />} />
             <Route path="/library" element={<LibraryPage />} />
             <Route path="/library/games/:id" element={<LibraryGamePage />} />
@@ -212,6 +234,7 @@ export default function App() {
 
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      </Suspense>
       </AdultGateProvider>
       </Router>
     </DialogProvider>
@@ -225,7 +248,7 @@ function TrayNavigation() {
   useEffect(() => {
     if (!electron?.onNavigate) return;
     const handler = (route: string) => navigate(route);
-    electron.onNavigate(handler);
+    return electron.onNavigate(handler);
   }, [navigate, electron]);
 
   return null;

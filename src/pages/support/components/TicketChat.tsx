@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type RefObject } from 'react';
 import {
-  IconCheck, IconChevronLeft, IconHeadset, IconLoader2, IconPencil, IconTrash, IconX,
+  IconCheck, IconChevronLeft, IconHeadset, IconLoader2, IconPencil, IconThumbUp, IconThumbUpFilled, IconTrash, IconX,
 } from '@tabler/icons-react';
 import { SupportComposer } from './SupportComposer';
 import type { SupportMessage, SupportTicket } from '../../../api/support';
@@ -27,6 +27,11 @@ interface TicketChatProps {
   onEditMessage?: (id: number, content: string) => Promise<boolean>;
   /** Поддержка удаляет свой ответ */
   onDeleteMessage?: (id: number) => void;
+  /** Поддержка ставит/снимает лайк автору тикета */
+  onLike?: () => void;
+  likeBusy?: boolean;
+  /** Автор: повторить анимацию лайка */
+  onReplayLike?: () => void;
 }
 
 /** Хронология (created_at, id) — не полагаемся на порядок из ответа сервера. */
@@ -134,7 +139,7 @@ function MessageRow({ m, isStaff, canManage, onEdit, onDelete }: {
 export const TicketChat = ({
   ticket, loading, isStaff, currentUserId, backLabel, onBack,
   draft, onDraftChange, onSend, busy, onClose, statusActions, bottomRef,
-  onEditMessage, onDeleteMessage,
+  onEditMessage, onDeleteMessage, onLike, likeBusy, onReplayLike,
 }: TicketChatProps) => (
   <div className="h-full flex flex-col max-w-3xl mx-auto p-8 text-left">
     <div className="shrink-0">
@@ -177,6 +182,17 @@ export const TicketChat = ({
                 <h1 className="tl-head text-[13px] font-bold uppercase tracking-[0.1em] text-white break-words [overflow-wrap:anywhere]">{ticket.subject}</h1>
                 <p className="tl-term text-[15px] text-[var(--muted)] mt-0.5">Личный диалог с поддержкой Lustre</p>
               </div>
+              {ticket.liked_at && (
+                <button
+                  type="button"
+                  onClick={onReplayLike}
+                  title="Поддержка поставила вам лайк"
+                  aria-label="Поддержка поставила вам лайк. Показать ещё раз"
+                  className="shrink-0 p-1.5 text-accent hover:scale-110 transition-transform"
+                >
+                  <IconThumbUpFilled size={20} />
+                </button>
+              )}
               <span className={`${(ticketStatusStyles[ticket.status] || ticketStatusStyles.open).chip} shrink-0`}>
                 {(ticketStatusStyles[ticket.status] || ticketStatusStyles.open).label}
               </span>
@@ -213,6 +229,19 @@ export const TicketChat = ({
               onSend={onSend}
               busy={busy}
               placeholder="Ответить пользователю... (Ctrl+V — вставить скриншот или файл)"
+              aside={onLike && ticket.user_id !== currentUserId ? (
+                <button
+                  type="button"
+                  onClick={onLike}
+                  disabled={likeBusy}
+                  aria-pressed={!!ticket.liked_at}
+                  title={ticket.liked_at ? 'Лайк поставлен. Нажмите, чтобы убрать' : 'Поставить лайк пользователю: он увидит анимацию, открыв обращение'}
+                  aria-label={ticket.liked_at ? 'Убрать лайк пользователю' : 'Поставить лайк пользователю'}
+                  className={`tl-btn shrink-0 ${ticket.liked_at ? 'solid' : 'ghost'}`}
+                >
+                  {likeBusy ? <IconLoader2 size={18} className="animate-spin" /> : ticket.liked_at ? <IconThumbUpFilled size={18} /> : <IconThumbUp size={18} />}
+                </button>
+              ) : undefined}
               footer={<p className="tl-head text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--muted-2)] mt-2">{HINT}</p>}
             />
           ) : ticket.status === 'closed' ? (

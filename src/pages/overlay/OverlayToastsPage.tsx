@@ -43,6 +43,8 @@ export default function OverlayToastsPage() {
       had.current = true;
       setToasts((list) => [...list, t].slice(-MAX_TOASTS));
       schedule(t.id);
+      // окно показывается, только когда карточка уже нарисована (см. deliverToast в overlay.cjs)
+      requestAnimationFrame(() => requestAnimationFrame(() => electron?.overlayToastsPainted?.()));
     });
     return () => { if (typeof off === 'function') off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

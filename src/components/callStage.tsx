@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CallQuality } from '../api/livekitRoom';
 
 /** Индикатор качества соединения (полоски сигнала, как в Discord). */
@@ -49,9 +49,9 @@ export function Avatar({ url, name, size = 56, pulse = false, speaking = false }
 
 function clampZoom(v: number) { return Math.max(1, Math.min(4, v)); }
 
-/** <video>, привязанный к потоку: привязка после каждого рендера, без мигания. */
-export function StreamVideo({ get, muted = false, fit = 'contain', zoomable = false }: {
-  get: () => MediaStream | null;
+// Смена таймера и индикатора речи не должна перерисовывать то же видео.
+export const StreamVideo = memo(function StreamVideo({ stream, muted = false, fit = 'contain', zoomable = false }: {
+  stream: MediaStream | null;
   muted?: boolean;
   fit?: 'contain' | 'cover';
   /** Демонстрация экрана: масштаб колесом, перетаскивание при увеличении. */
@@ -59,7 +59,6 @@ export function StreamVideo({ get, muted = false, fit = 'contain', zoomable = fa
 }) {
   const ref = useRef<HTMLVideoElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const lastStreamRef = useRef<MediaStream | null>(null);
   const panRef = useRef<{ sx: number; sy: number; px: number; py: number } | null>(null);
   const movedRef = useRef(false);
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0 });
@@ -67,20 +66,12 @@ export function StreamVideo({ get, muted = false, fit = 'contain', zoomable = fa
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const s = get();
-    if (el.srcObject !== s) el.srcObject = s;
-    // Chromium может не стартовать автоплей по политике — пробуем вручную
-    if (s && el.paused) void el.play().catch(() => {});
-  });
-
-  // сброс масштаба при смене потока (собеседник перезапустил демонстрацию)
-  useEffect(() => {
-    const s = get();
-    if (s !== lastStreamRef.current) {
-      lastStreamRef.current = s;
-      setZoom({ scale: 1, x: 0, y: 0 });
-    }
-  });
+    el.srcObject = stream;
+    if (stream && el.paused) void el.play().catch(() => {});
+    setZoom(z => z.scale === 1 && !z.x && !z.y ? z : { scale: 1, x: 0, y: 0 });
+    // Потоком владеет звонок. При смене раскладки отсоединяем только элемент.
+    return () => { el.srcObject = null; };
+  }, [stream]);
 
   // нативный non-passive wheel: React делает wheel passive, preventDefault не сработает
   useEffect(() => {
@@ -168,7 +159,7 @@ export function StreamVideo({ get, muted = false, fit = 'contain', zoomable = fa
       )}
     </div>
   );
-}
+});
 
 export interface StageTileData {
   id: string;
@@ -225,7 +216,7 @@ export function StageTile({ tile, mode, active = false, onClick }: {
           />
         </span>
       )}
-      <StreamVideo get={tile.get} muted={tile.muted} fit={tile.fit} zoomable={tile.zoomable} />
+      <StreamVideo stream={tile.get()} muted={tile.muted} fit={tile.fit} zoomable={tile.zoomable} />
       {/* Качество связи + mute-индикатор — верхний правый угол плитки */}
       {(tile.quality || tile.micOff) && (
         <span className="absolute right-2 top-2 z-10 flex items-center gap-1">

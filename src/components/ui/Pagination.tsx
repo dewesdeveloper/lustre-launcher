@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface PaginationProps {
@@ -18,6 +19,51 @@ function pageItems(page: number, total: number): (number | '...')[] {
   if (end < total - 1) items.push('...');
   items.push(total);
   return items;
+}
+
+// Многоточие — кнопка: по нажатию на его месте поле для номера страницы, Enter — перейти,
+// Esc или клик мимо — закрыть
+function PageJump({ totalPages, onJump, className }: { totalPages: number; onJump: (page: number) => void; className: string }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => { setValue(''); setEditing(true); }}
+        title="Перейти к странице"
+        aria-label="Перейти к странице"
+        className={className}
+      >
+        …
+      </button>
+    );
+  }
+
+  const submit = () => {
+    const n = Number.parseInt(value, 10);
+    setEditing(false);
+    if (Number.isFinite(n)) onJump(Math.min(totalPages, Math.max(1, n)));
+  };
+
+  return (
+    <input
+      autoFocus
+      type="text"
+      inputMode="numeric"
+      value={value}
+      placeholder={`1–${totalPages}`}
+      aria-label={`Номер страницы, от 1 до ${totalPages}`}
+      onChange={(e) => setValue(e.target.value.replace(/\D/g, '').slice(0, String(totalPages).length))}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        else if (e.key === 'Escape') setEditing(false);
+      }}
+      onBlur={() => setEditing(false)}
+      className="w-20 h-10 px-2 text-center tl-head text-[11px] font-bold bg-transparent border border-[var(--pink)] text-white outline-none placeholder:text-[var(--muted-2)] placeholder:font-normal"
+    />
+  );
 }
 
 const Pagination = ({ page, totalPages, onChange, className = '' }: PaginationProps) => {
@@ -41,7 +87,7 @@ const Pagination = ({ page, totalPages, onChange, className = '' }: PaginationPr
 
       {pageItems(page, totalPages).map((it, i) =>
         it === '...' ? (
-          <span key={`e${i}`} className="px-2 text-[var(--muted-2)] text-[11px]">…</span>
+          <PageJump key={`e${i}`} totalPages={totalPages} onJump={onChange} className={`${btn} ${idle}`} />
         ) : (
           <button
             type="button"

@@ -7,6 +7,7 @@ import type { ShopItem } from '../../../api/shop';
 import { formatCurrency } from '../../../utils/currency';
 
 interface PreviewModalProps {
+  bannerPreview?: React.ReactNode;
   item: ShopItem;
   profile: any;
   username?: string;
@@ -38,6 +39,7 @@ export function PreviewModal({
   canAfford,
   busy,
   onClose,
+  bannerPreview,
   onBuy,
   onEquip,
   onUnequip,
@@ -94,7 +96,7 @@ export function PreviewModal({
         </div>
 
         <div className="px-5">
-          <PreviewMockup item={item} profile={profile} username={username} />
+          {bannerPreview ?? <PreviewMockup item={item} profile={profile} username={username} />}
         </div>
 
         <div className="px-5 pt-4 pb-1">
