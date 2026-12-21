@@ -34,10 +34,18 @@ const fmtDate = (iso?: string | null) =>
 
 const GOLD = '#fbbf24';
 
-/** Группы преимуществ: ключи из ProBenefits() на сервере */
+const LAUNCHER_BENEFITS: ProBenefit[] = [
+  { key: 'profile_builder', title: 'Конструктор профиля', pro_only: true,
+    hint: 'Расставляйте блоки по рядам, меняйте их ширину и скрывайте лишнее.' },
+  { key: 'banner_settings', title: 'Настройка баннера профиля', pro_only: true,
+    hint: 'Выберите шапку или фон страницы. Настройте масштаб, положение, прозрачность блоков и затемнение.' },
+  { key: 'game_translation', title: 'Автоперевод игр', pro_only: true,
+    hint: 'Переводите текст поддерживаемых игр на русский прямо в лаунчере. Для проверки подписки нужен интернет.' },
+];
+
 const GROUPS: { id: string; title: string; icon: ReactNode; keys: string[] }[] = [
-  { id: 'look', title: 'Внешний вид', icon: <IconPalette size={16} />, keys: ['identity', 'nick', 'cosmetics', 'banner', 'frame', 'custom_frame', 'showcase_pro'] },
-  { id: 'more', title: 'Больше возможностей', icon: <IconUsersGroup size={16} />, keys: ['overlay', 'cloud_saves', 'groups', 'showcase', 'favorites', 'collections', 'upload', 'chat_files', 'early', 'season', 'quest', 'support'] },
+  { id: 'look', title: 'Внешний вид', icon: <IconPalette size={16} />, keys: ['identity', 'nick', 'cosmetics', 'banner', 'banner_settings', 'profile_builder', 'frame', 'custom_frame', 'showcase_pro'] },
+  { id: 'more', title: 'Больше возможностей', icon: <IconUsersGroup size={16} />, keys: ['game_translation', 'overlay', 'cloud_saves', 'groups', 'showcase', 'favorites', 'collections', 'upload', 'chat_files', 'early', 'season', 'quest', 'support'] },
   { id: 'coins', title: 'Плоды изгнания', icon: <IconCoin size={16} />, keys: ['bonus', 'gift', 'coins'] },
 ];
 
@@ -48,6 +56,9 @@ const COMPARE: { f: string; free: string | false; pro: string }[] = [
   { f: 'Анимированные рамки аватара', free: false, pro: '7 на выбор' },
   { f: 'Своя рамка-картинка', free: false, pro: 'PNG/GIF до 2048 px' },
   { f: 'Эксклюзивные темы и баннер', free: false, pro: 'Да' },
+  { f: 'Конструктор профиля', free: false, pro: 'Своя раскладка блоков' },
+  { f: 'Настройка баннера профиля', free: false, pro: 'Шапка или фон страницы, кадрирование и эффекты' },
+  { f: 'Автоперевод игр', free: false, pro: 'На русский для поддерживаемых игр' },
   { f: 'Pro-витрины профиля', free: false, pro: 'Статистика, топ игр, редкие достижения, картинка' },
   { f: 'Pro-оверлей в игре', free: 'Друзья, чат, заметки', pro: '+ монитор, гайды, достижения, таймер' },
   { f: 'Облачные сохранения игр', free: false, pro: '2 ГБ, 20 версий + 5 закреплённых' },
@@ -413,7 +424,7 @@ export default function SubscriptionsPage() {
   }, [status?.gift_granted]);
 
   const benefitsBy = useMemo(() => {
-    const list = status?.benefits || [];
+    const list = [...(status?.benefits ?? []), ...LAUNCHER_BENEFITS];
     return GROUPS.map((g) => ({ ...g, items: g.keys.map((k) => list.find((b) => b.key === k)).filter(Boolean) as ProBenefit[] }));
   }, [status?.benefits]);
 

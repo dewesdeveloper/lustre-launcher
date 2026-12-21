@@ -150,7 +150,7 @@ export default function CosmeticsShopPage() {
   };
 
   const rememberBanner = (item: ShopItem) => {
-    if (item.type !== 'banner' || !user) return;
+    if (!data?.is_pro || item.type !== 'banner' || !user) return;
     try {
       localStorage.setItem(bannerKey(user.id, item.payload || item.image_url), JSON.stringify(bannerView));
     } catch {
@@ -500,7 +500,7 @@ export default function CosmeticsShopPage() {
   const filtersActive = rarities.size > 0 || only.size > 0 || tagFilter.size > 0;
 
   const openPreview = (item: ShopItem) => {
-    if (item.type === 'banner' && user) {
+    if (item.type === 'banner' && user && data?.is_pro) {
       setBannerView(readBannerView(bannerKey(user.id, item.payload || item.image_url)));
     }
     setPreviewItem(item);
@@ -670,11 +670,12 @@ export default function CosmeticsShopPage() {
           <PreviewModal
             bannerPreview={previewItem.type === 'banner' ? (
               <div className="space-y-3">
-                <BannerLayout view={bannerView} change={setBannerView} />
-                <BannerSample src={previewItem.payload || previewItem.image_url} view={bannerView}
+                {data?.is_pro ? <BannerLayout view={bannerView} change={setBannerView} />
+                  : <button type="button" className="tl-btn ghost" onClick={() => { setPreviewItem(null); navigate('/subscriptions'); }}>Настройка баннера · Lustre Pro</button>}
+                <BannerSample src={previewItem.payload || previewItem.image_url} view={data?.is_pro ? bannerView : centeredBanner}
                   name={profile.display_name || user?.username || 'Профиль'} avatar={profile.avatar_url} />
-                <BannerEffects view={bannerView} change={setBannerView} />
-                {isEquipped(previewItem) && <button type="button" className="tl-btn block"
+                {data?.is_pro && <BannerEffects view={bannerView} change={setBannerView} />}
+                {data?.is_pro && isEquipped(previewItem) && <button type="button" className="tl-btn block"
                   onClick={() => { rememberBanner(previewItem); setPreviewItem(null); }}>Сохранить размещение</button>}
               </div>
             ) : undefined}

@@ -227,7 +227,7 @@ export default function ProfilePage({ layoutEdit }: { layoutEdit?: ProfileLayout
     : PROFILE_THEMES.find(t => t.id === themeId) || PROFILE_THEMES[0];
 
   const banner = profile?.banner_url;
-  const bannerView = banner ? readBannerView(bannerKey(viewedUser?.id ?? profile.user_id, banner)) : undefined;
+  const bannerView = banner && profile?.is_pro ? readBannerView(bannerKey(viewedUser?.id ?? profile.user_id, banner)) : undefined;
   const page = bannerView?.layout === 'page';
   return (
     <div className={page ? 'relative isolate overflow-x-clip text-left' : 'relative pb-20 overflow-x-hidden text-left'}>
@@ -269,8 +269,8 @@ export default function ProfilePage({ layoutEdit }: { layoutEdit?: ProfileLayout
               onSelect={layoutEdit ? () => {} : setTab}
               counts={{ games: viewedUser?.stats?.games }}
               aside={isOwnProfile && !layoutEdit ? (
-                <button type="button" onClick={() => navigate('/profile/edit?tab=layout')} className="tl-btn ghost !py-1.5" title="Расставить блоки профиля в конструкторе">
-                  <IconLayoutGrid size={13} /> Конструктор
+                <button type="button" onClick={() => navigate(profile?.is_pro ? '/profile/edit?tab=layout' : '/subscriptions')} className="tl-btn ghost !py-1.5" title="Расставить блоки профиля в конструкторе">
+                  <IconLayoutGrid size={13} /> Конструктор {!profile?.is_pro && <span className="text-amber-300">PRO</span>}
                 </button>
               ) : null}
             />

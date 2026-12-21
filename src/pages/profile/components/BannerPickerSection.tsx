@@ -10,6 +10,8 @@ import ProfileImageField from './ProfileImageField';
 
 type BannerPickerSectionProps = {
   userId: number;
+  pro: boolean;
+  upgrade: () => void;
   view: BannerView;
   change: (view: BannerView) => void;
   formData: EditProfileForm;
@@ -19,7 +21,7 @@ type BannerPickerSectionProps = {
   uploadLimitMB: number;
 };
 
-export default function BannerPickerSection({ formData, setFormData, bannerShopItems, images, uploadLimitMB, view, change }: BannerPickerSectionProps) {
+export default function BannerPickerSection({ formData, setFormData, bannerShopItems, images, uploadLimitMB, view, change, pro, upgrade }: BannerPickerSectionProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="tl-panel p-[22px]">
@@ -34,7 +36,8 @@ export default function BannerPickerSection({ formData, setFormData, bannerShopI
           onRecrop={() => images.recrop('banner', formData.banner_url)}
           onRemove={() => setFormData((prev) => ({ ...prev, banner_url: '' }))}
         />
-        {formData.banner_url && <BannerPosition key={formData.banner_url} src={formData.banner_url} view={view} change={change} />}
+        {formData.banner_url && !pro && <button type="button" className="tl-btn mt-4" onClick={upgrade}>Настроить баннер · Lustre Pro</button>}
+        {formData.banner_url && pro && <BannerPosition key={formData.banner_url} src={formData.banner_url} view={view} change={change} />}
       </div>
 
       {bannerShopItems.length > 0 && (

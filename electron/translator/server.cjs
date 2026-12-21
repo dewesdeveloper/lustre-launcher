@@ -11,7 +11,7 @@ const IDLE_MS = 10 * 60 * 1000
 // Строка интерфейса или реплика игры; длиннее — не текст игры
 const MAX_TEXT = 4000
 
-function createServer({ dataDir, tm, saveTM, postprocess }) {
+function createServer({ canTranslate, dataDir, tm, saveTM, postprocess }) {
   let pool = null
   let starting = null
   let idleTimer = null
@@ -81,6 +81,7 @@ function createServer({ dataDir, tm, saveTM, postprocess }) {
     }
     const url = new URL(req.url, 'http://127.0.0.1')
     if (url.pathname !== '/translate') { res.writeHead(404).end(); return }
+    if (!canTranslate || !await canTranslate()) { res.writeHead(403).end(); return }
     const text = url.searchParams.get('text') ?? ''
     if (text.length > MAX_TEXT) { res.writeHead(413).end(); return }
     const to = (url.searchParams.get('to') || 'ru').toLowerCase()

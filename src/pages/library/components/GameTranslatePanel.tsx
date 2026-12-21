@@ -1,3 +1,5 @@
+import { useProLimits } from '../../../api/proLimits';
+import { useProUpgradeDialog } from '../../../components/ProUpgradeDialog';
 import { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Languages, Loader2, RotateCcw, X } from 'lucide-react';
 import { useDialog } from '../../../components/Dialogs';
@@ -67,6 +69,8 @@ export default function GameTranslatePanel({ installedId, gameId, serverKey }: {
   const electron = (window as any).electron;
   const dlg = useDialog();
   const [status, setStatus] = useState<Status | null>(null);
+  const { is_pro: pro } = useProLimits();
+  const offerPro = useProUpgradeDialog();
   const [progress, setProgress] = useState<Progress | null>(null);
   const [result, setResult] = useState<Stats | null>(null);
   const [error, setError] = useState('');
@@ -146,8 +150,8 @@ export default function GameTranslatePanel({ installedId, gameId, serverKey }: {
   const blocked = !!status.blocked && !status.applied;
   // Все паки зашифрованы, а подходящего ключа нет — переводить нечего: вместо кнопки просим ключ
   const needKey = !!enc && enc.encrypted === enc.total && enc.keyState !== 'ok';
-  const canRun = !blocked && !needKey;
-  const showKeyForm = !blocked && (needKey || keyOpen);
+  const canRun = pro && !blocked && !needKey;
+  const showKeyForm = pro && !blocked && (needKey || keyOpen);
   // Причина, по которой перевод сейчас невозможен, — одной строкой
   const reason = blocked
     ? `Перевод для этой игры недоступен: ${status.blocked}`
@@ -211,6 +215,10 @@ export default function GameTranslatePanel({ installedId, gameId, serverKey }: {
         </div>
       ) : (
         <div className="mt-3 flex flex-col gap-2">
+          {!pro && <button type="button" className="tl-btn w-full justify-center"
+            onClick={() => void offerPro({ title: 'Автоперевод игр', message: 'Автоперевод игр доступен с Lustre Pro.' })}>
+            <Languages size={14} /> Автоперевод · Lustre Pro
+          </button>}
           {showKeyForm && (
             <div className="flex flex-col gap-2">
               <label htmlFor={`aes-key-${installedId}`} className={label}>AES-ключ игры</label>

@@ -23,9 +23,6 @@ export function apiErrorMessage(err: any, fallback: string): string {
   if (typeof serverText === 'string' && serverText.trim()) return serverText;
 
   if (!err?.response) {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return 'Нет подключения к интернету. Проверьте сеть и попробуйте ещё раз.';
-    }
     if (/ECONNABORTED|ETIMEDOUT/i.test(String(err?.code || '')) || /timeout/i.test(String(err?.message || ''))) {
       return 'Сервер Lustre не ответил вовремя. Проверьте интернет или VPN и попробуйте ещё раз.';
     }

@@ -37,14 +37,14 @@ export async function getProLimits(): Promise<ProUserLimits> {
 /** Хук: лимиты подписки для UI (витрины, избранное, коллекции, загрузки). */
 export function useProLimits(): ProUserLimits {
   const { user } = useAuth();
-  const [limits, setLimits] = useState<ProUserLimits>(FALLBACK);
+  const [state, setState] = useState<{ id: number; limits: ProUserLimits }>();
 
   useEffect(() => {
     let alive = true;
     if (!user?.id) return;
-    getProLimits().then((l) => { if (alive) setLimits(l); });
+    getProLimits().then((l) => { if (alive) setState({ id: user.id, limits: l }); });
     return () => { alive = false; };
   }, [user?.id]);
 
-  return limits;
+  return state && state.id === user?.id ? state.limits : FALLBACK;
 }

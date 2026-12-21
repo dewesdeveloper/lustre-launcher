@@ -19,7 +19,7 @@ import FramePickerSection from './components/FramePickerSection';
 import NickStyleSection from './components/NickStyleSection';
 import LayoutEditor from './components/LayoutEditor';
 import BannerPickerSection from './components/BannerPickerSection';
-import { bannerKey, readBannerView, type BannerView } from '../../utils/bannerView';
+import { centeredBanner, bannerKey, readBannerView, type BannerView } from '../../utils/bannerView';
 import ThemePickerSection from './components/ThemePickerSection';
 import ShowcaseSection from './components/ShowcaseSection';
 import TagsEditor from './components/TagsEditor';
@@ -80,9 +80,10 @@ export default function EditProfilePage() {
   const initialForm = useMemo(() => buildForm(user), [user]);
   const [positions, setPositions] = useState<Record<string, BannerView>>({});
   const positionKey = useMemo(() => bannerKey(user?.id ?? 0, formData.banner_url), [user?.id, formData.banner_url]);
-  const view = positions[positionKey] ?? readBannerView(positionKey);
+  const limits = useProLimits();
+  const view = limits.is_pro ? positions[positionKey] ?? readBannerView(positionKey) : centeredBanner;
   const profileDirty = useMemo(() => JSON.stringify(formData) !== JSON.stringify(initialForm), [formData, initialForm]);
-  const dirty = profileDirty || Object.keys(positions).length > 0;
+  const dirty = profileDirty || (limits.is_pro && Object.keys(positions).length > 0);
   useEffect(() => { setPositions({}); }, [user?.id]);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -146,7 +147,6 @@ export default function EditProfilePage() {
   );
 
   // Аватар и баннер: кадрирование, загрузка, удаление старых файлов только после сохранения
-  const limits = useProLimits();
   const offerPro = useProUpgradeDialog();
   const isStaff = ['admin', 'manager', 'moderator'].includes(user?.role || '');
   // без Pro: файл больше лимита или GIF — предлагаем подписку (у Pro и персонала лимиты свои)
@@ -181,7 +181,11 @@ export default function EditProfilePage() {
     setSaving(true);
     try {
       if (profileDirty) {
-        const res = await api.put('/user/update', formData);
+        const res = await api.put('/user/update', {
+          ...formData,
+          profile_layout: limits.is_pro && formData.profile_layout !== initialForm.profile_layout
+            ? formData.profile_layout : undefined,
+        });
 
         // Обновляем состояние в Context, чтобы изменения применились везде сразу;
         // со страницы не уходим — пользователь продолжает редактировать
@@ -189,7 +193,7 @@ export default function EditProfilePage() {
         updateProfile(res.data);
         images.commit({ avatar_url: formData.avatar_url, banner_url: formData.banner_url });
       }
-      for (const [key, position] of Object.entries(positions)) {
+      for (const [key, position] of Object.entries(limits.is_pro ? positions : {})) {
         localStorage.setItem(key, JSON.stringify(position));
       }
       setPositions({});
@@ -325,6 +329,8 @@ export default function EditProfilePage() {
                 </div>
                 <div id="sec-banner" className="scroll-mt-24">
                   <BannerPickerSection
+                    pro={limits.is_pro}
+                    upgrade={() => void offerPro({ title: 'Оформление баннера', message: 'Настройка баннера доступна с Lustre Pro.' })}
                     view={view}
                     change={next => setPositions(prev => ({ ...prev, [positionKey]: next }))}
                     userId={user.id}
@@ -355,11 +361,19 @@ export default function EditProfilePage() {
                   <ShowcaseSection formData={formData} setFormData={setFormData} />
                 </div>
                 <div id="sec-layout" className="scroll-mt-24">
-                  <LayoutEditor
+                  {!limits.is_pro ? (
+                    <section className="tl-panel p-[22px]">
+                      <h3 className="tl-head text-[12px] text-white">Конструктор профиля <span className="text-amber-300">PRO</span></h3>
+                      <p className="my-3 text-sm tl-muted">Меняйте порядок и ширину блоков, объединяйте их в ряды и скрывайте лишнее.</p>
+                      <button type="button" className="tl-btn solid" onClick={() => void offerPro({
+                        title: 'Конструктор профиля', message: 'Редактирование раскладки доступно с Lustre Pro.',
+                      })}>Оформить Pro</button>
+                    </section>
+                  ) : <LayoutEditor
                     value={formData.profile_layout}
                     onChange={(profile_layout) => setFormData((f) => ({ ...f, profile_layout }))}
                     onOpenBuilder={() => setBuilderOpen(true)}
-                  />
+                  />}
                 </div>
               </>
             )}
@@ -426,7 +440,7 @@ export default function EditProfilePage() {
         </div>
       </div>
 
-      {builderOpen && (
+      {builderOpen && limits.is_pro && (
         <LayoutBuilder
           value={formData.profile_layout}
           onChange={(profile_layout) => setFormData((f) => ({ ...f, profile_layout }))}

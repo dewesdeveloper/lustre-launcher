@@ -171,7 +171,10 @@ const authSession = sessionVault.createSession({
     return writeSecureStore(data)
   }
 })
-const authBroker = authBrokerModule.createBroker({ session: authSession, dev: !app.isPackaged })
+// Isolate trusted requests from the renderer's direct-auth blocker and cookies.
+const serviceFetch = (url, init) => session.fromPartition('lustre-service-api')
+  .fetch(String(url), { ...init, credentials: 'omit', cache: 'no-store', redirect: 'error' })
+const authBroker = authBrokerModule.createBroker({ session: authSession, dev: !app.isPackaged, request: serviceFetch })
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest(authBroker.blockDirect)
   session.defaultSession.webRequest.onBeforeSendHeaders(authSession.authorize)
@@ -1223,6 +1226,7 @@ import missingDlls from './missingDlls.cjs'
 import japanLocale from './japanLocale.cjs'
 import gogSavePaths from './gogSavePaths.cjs'
 import torrentInPlace from './torrentInPlace.cjs'
+import translationAccess from './translation-access.cjs'
 import translator from './translator/index.cjs'
 const {
   detectInstall, extractArchive, hoistGameRoot, findInstallerIn, isProtectedPath, isInside, samePath,
@@ -2780,6 +2784,7 @@ ipcMain.handle('get-game-extras', (e, id) => {
 })
 
 // --- АВТОПЕРЕВОД ИГР (офлайн, Bergamot): Ren'Py, RPG Maker MV/MZ — см. electron/translator ---
+const canTranslate = translationAccess(authSession, serviceFetch)
 const translatorDataDir = () => path.join(app.getPath('userData'), 'translator')
 const gameInstallPath = (id) => loadRegistry().find(g => g.id === id)?.installPath || null
 
@@ -2791,12 +2796,13 @@ ipcMain.handle('translator:status', (_e, id, opts) => {
   } catch (err) { return { supported: false, error: String(err?.message || err) } }
 })
 ipcMain.handle('translator:run', async (e, id, opts) => {
+  if (!await canTranslate(true)) return { error: 'Не удалось подтвердить Lustre Pro. Проверьте подключение и подписку.' }
   const installPath = gameInstallPath(id)
   if (!installPath) return { error: 'Игра не установлена' }
   const send = (p) => { try { if (!e.sender.isDestroyed()) e.sender.send('translator-progress', { id, ...p }) } catch {} }
   try {
     const { key } = translator.resolveKey(translatorDataDir(), id, opts?.serverKey)
-    const stats = await translator.translate({ installPath, dataDir: translatorDataDir(), aesKey: key, onProgress: send })
+    const stats = await translator.translate({ installPath, dataDir: translatorDataDir(), canTranslate, aesKey: key, onProgress: send })
     return { ok: true, stats }
   } catch (err) {
     const error = String(err?.message || err)
@@ -2982,7 +2988,7 @@ app.whenReady().then(() => {
   try { rememberOldGamesDir() } catch (err) { console.error('[Main] прежняя папка игр:', err) }
   // Локальный сервер перевода для Unity-игр (XUnity.AutoTranslator шлёт сюда тексты во время игры).
   // Слушает только 127.0.0.1; модель поднимается при первом запросе.
-  translator.startServer(translatorDataDir()).catch((err) => console.error('[Translator] сервер перевода:', err?.message || err))
+  translator.startServer(translatorDataDir(), canTranslate).catch((err) => console.error('[Translator] сервер перевода:', err?.message || err))
   // Разрешаем доступ к микрофону/камере (иначе getUserMedia падает и звонок сразу сбрасывается)
   try {
     // fullscreen — плеер трейлеров и ролики YouTube: без него кнопка «во весь экран» молча не срабатывала

@@ -135,11 +135,11 @@ function postprocess(src, t) {
 
 // --- сервер перевода для Unity (XUnity.AutoTranslator → CustomTranslate) ---
 let server = null
-async function startServer(dataDir) {
+async function startServer(dataDir, canTranslate) {
   if (server) return server
   await fs.promises.mkdir(dataDir, { recursive: true })
   const tm = loadTM(dataDir)
-  const s = createServer({ dataDir, tm, saveTM: () => saveTM(dataDir, tm), postprocess })
+  const s = createServer({ canTranslate, dataDir, tm, saveTM: () => saveTM(dataDir, tm), postprocess })
   try {
     await s.listen()
   } catch (e) {
@@ -169,7 +169,7 @@ let running = null // { abort: AbortController, installPath }
 /**
  * @param {{ installPath: string, dataDir: string, aesKey?: Buffer|null, onProgress?: (p: object) => void }} opts
  */
-async function translate({ installPath, dataDir, aesKey = null, onProgress }) {
+async function translate({ installPath, canTranslate, dataDir, aesKey = null, onProgress }) {
   if (running) throw new Error('Перевод другой игры уже идёт')
   const ctx = detect(installPath)
   if (!ctx) throw new Error('Движок игры не поддерживается (пока Ren\'Py, RPG Maker MV/MZ, Godot, Unity и Unreal)')
@@ -188,7 +188,7 @@ async function translate({ installPath, dataDir, aesKey = null, onProgress }) {
       progress({ phase: 'model', done: 0, total: 1 })
       await ensureModel(dataDir, PAIR, (done, total) => progress({ phase: 'model', done, total }), abort.signal)
       if (cancelled()) throw new Error('Отменено')
-      const srv = await startServer(dataDir)
+      const srv = await startServer(dataDir, canTranslate)
       progress({ phase: 'install', done: 0, total: 1 })
       const res = await ctx.module.apply(ctx, { port: srv.port, dataDir, onProgress: progress, signal: abort.signal })
       const stats = { engine: ctx.engine, runtime: true, backend: ctx.backend, files: res.files, strings: 0, translated: 0, failed: 0, badFonts: [], errors: [], ms: Date.now() - started }

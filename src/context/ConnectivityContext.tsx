@@ -42,19 +42,14 @@ export const ConnectivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const onlineRef = useRef(true);
+  const probe = useRef(0);
   const manualRef = useRef(manualOffline);
   manualRef.current = manualOffline;
 
   const checkNow = useCallback(async () => {
     if (manualRef.current) return false;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      if (onlineRef.current) {
-        onlineRef.current = false;
-        setOnline(false);
-      }
-      return false;
-    }
-
+    // VPN adapter changes can report offline while the API is still reachable.
+    const current = ++probe.current;
     setChecking(true);
     try {
       let ok = await pingHealth();
@@ -63,6 +58,7 @@ export const ConnectivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
         await new Promise((r) => setTimeout(r, HEALTH_RETRY_DELAY));
         ok = await pingHealth();
       }
+      if (current !== probe.current || manualRef.current) return false;
       if (ok) {
         if (!onlineRef.current) {
           onlineRef.current = true;
@@ -77,7 +73,7 @@ export const ConnectivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
       return false;
     } finally {
-      setChecking(false);
+      if (current === probe.current) setChecking(false);
     }
   }, []);
 
@@ -85,12 +81,7 @@ export const ConnectivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
     checkNow();
 
     const handleOnline = () => checkNow();
-    const handleOffline = () => {
-      if (onlineRef.current) {
-        onlineRef.current = false;
-        setOnline(false);
-      }
-    };
+    const handleOffline = () => void checkNow();
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -100,6 +91,7 @@ export const ConnectivityProvider: React.FC<{ children: React.ReactNode }> = ({ 
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       clearInterval(interval);
+      probe.current++;
     };
   }, [checkNow]);
 

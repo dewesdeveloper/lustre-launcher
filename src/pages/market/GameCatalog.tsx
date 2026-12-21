@@ -18,6 +18,7 @@ import CatalogPagination from '../../components/ui/Pagination';
 import GameCard from './components/catalog/GameCard';
 import GameHoverPreview from '../../components/GameHoverPreview';
 import StoreHero from './components/catalog/StoreHero';
+import CatalogProBanner from './components/catalog/CatalogProBanner';
 import { expandCompactCatalog, isCompactCatalog } from './catalogCompact';
 import { EMPTY_EXTRA, extraActive, extraChips, matchExtra, sourceKinds, type ExtraFilters, type GameKind, readSavedKind, saveKind } from './components/catalog/extraFilters';
 import CatalogKindTabs from './components/catalog/CatalogKindTabs';
@@ -551,7 +552,10 @@ export const GameCatalog: React.FC = () => {
     <>
     {/* Витрина — только на «чистом» каталоге: при поиске/фильтрах она мешает результатам */}
     {!hideAdultSetting && <CatalogKindTabs value={effKind} counts={kindCounts} onChange={setKind} />}
-    {!hasFilters && currentPage === 1 && <StoreHero games={filteredGames} onOpen={openGame} />}
+    {!hasFilters && currentPage === 1 && <>
+      <StoreHero games={filteredGames} onOpen={openGame} />
+      <CatalogProBanner />
+    </>}
     <div className="flex flex-col lg:flex-row gap-8 animate-in fade-in duration-700">
       <CatalogFilters
         hasFilters={hasFilters}
